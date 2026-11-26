@@ -1,0 +1,47 @@
+<h2 id="entities-and-transforms">Entities and transforms</h2>
+<dl class="signatures">
+  <dt id="spawn-sprite"><code>spawnSprite(name: String, x: Float, y: Float, w: Float, h: Float, color: String) → EntityId</code></dt>
+  <dd>Creates a 2D sprite at the given position and size. Use a named color or a supported color value for its fill.</dd>
+  <dt id="transform2d"><code>transform2D(entity: EntityId) → Transform2DView</code></dt>
+  <dd>Accesses the entity's 2D transform. Use <code>x</code> and <code>y</code> for its position.</dd>
+  <dt id="transform3d"><code>transform3D(entity: EntityId) → Transform3DView</code></dt>
+  <dd>Accesses the entity's 3D transform. Its <code>rotationX</code>, <code>rotationY</code>, and <code>rotationZ</code> fields use radians.</dd>
+</dl>
+
+<h2 id="cameras-and-meshes">Cameras and meshes</h2>
+<dl class="signatures">
+  <dt id="spawn-camera2d"><code>spawnCamera2D(name: String, x: Float, y: Float, zoom: Float, primary: Bool) → EntityId</code></dt>
+  <dd>Creates a 2D camera. Pass <code>true</code> for the primary camera.</dd>
+  <dt id="spawn-camera3d"><code>spawnCamera3D(name: String, x: Float, y: Float, z: Float, fov: Float, primary: Bool) → EntityId</code></dt>
+  <dd>Creates a perspective camera. <code>fov</code> is the vertical field of view in degrees.</dd>
+  <dt id="spawn-mesh"><code>spawnMesh(name: String, meshPath: String, shaderPath: String, x: Float, y: Float, z: Float) → EntityId</code></dt>
+  <dd>Creates a 3D entity with a mesh. The <a href="assets.html#textured-mesh">textured mesh tutorial</a> passes an OBJ path and an empty shader path.</dd>
+  <dt id="mesh3d"><code>mesh3D(entity: EntityId) → Mesh3DView</code></dt>
+  <dd>Accesses the entity's mesh view. Set <code>texturePath</code>, <code>tint</code>, or <code>visible</code> to change how it draws.</dd>
+</dl>
+
+<h2 id="scene-settings">Scene settings</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Setting</th><th scope="col">Effect</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>clearColor</code></th><td>Sets the scene background.</td></tr>
+    <tr><th scope="row"><code>autoRenderWorld2D</code> and <code>autoRenderWorld3D</code></th><td>Enable automatic rendering for each world path.</td></tr>
+    <tr><th scope="row"><code>autoSimulatePhysics</code></th><td>Enables automatic physics inside each fixed step.</td></tr>
+    <tr><th scope="row"><code>fixedDeltaTime</code> and <code>maxFixedStepsPerFrame</code></th><td>Set simulation cadence and cap catch-up steps.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="world-and-collision">World and collision</h2>
+<dl class="signatures">
+  <dt id="set-parent"><code>setParent(child: EntityId, parent: EntityId) → Bool</code></dt>
+  <dd>Links the child to the parent and reports success. See <a href="world.html#hierarchy">entity hierarchy</a>.</dd>
+  <dt id="attach-box-collider3d"><code>attachBoxCollider3D(entity: EntityId, width: Float, height: Float, depth: Float, isTrigger: Bool) → Void</code></dt>
+  <dd>Attaches a 3D box collider. Use <code>false</code> for a solid collider.</dd>
+  <dt id="raycast-camera3d"><code>raycastCamera3D(camera: EntityId, maxDistance: Float, layerMask: Int) → RaycastHit3DResult</code></dt>
+  <dd>Queries the scene along the camera's center ray. Use the mask to select candidate collider layers.</dd>
+  <dt id="character-move-relative3d"><code>setCharacterMoveRelative3D(entity: EntityId, right: Float, forward: Float, yaw: Float) → Void</code></dt>
+  <dd>Sets horizontal controller input relative to camera yaw in radians.</dd>
+</dl>
+<p>Use the <a href="scene-signatures.html">generated Scene signature index</a> for compiler-registered methods, properties, and view fields. Browse the <a href="sdk-index.html#zenith-scene">native Scene header</a> for implementation and additional C++ methods.</p>

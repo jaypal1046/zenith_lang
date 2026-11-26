@@ -1,0 +1,27 @@
+<h2 id="compiler-pipeline">Compiler pipeline</h2>
+<ol class="pipeline" aria-label="Compiler pipeline">
+  <li>Lex and parse</li><li>Check types</li><li>Generate target code</li>
+</ol>
+<p><code>src/frontend/</code> implements the lexer, parser, and semantic analysis. The resulting syntax tree feeds the generators under <code>src/backend/</code>. The CLI in <code>src/main.cpp</code> selects the backend and writes the output.</p>
+
+<h2 id="platform-dispatch">Platform dispatch</h2>
+<p>Generated native C++ includes <code>include/zenith_runtime.h</code>. That header includes shared definitions and selects platform-specific runtime headers before including the game SDK. The web generator emits its JavaScript runtime into the output HTML.</p>
+
+<h2 id="native-host">Native scene host</h2>
+<p>The native host owns the window and processes events and input. A scene world stores entity components, physics steps resolve state, and renderer code draws the result. Scene callbacks let your code enter that loop at defined points. See <a href="scenes.html">scene lifecycle</a> for the order.</p>
+
+<h2 id="source-map">Repository source map</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Path</th><th scope="col">Responsibility</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>src/frontend/</code></th><td>Syntax, type checking, and formatting.</td></tr>
+    <tr><th scope="row"><code>src/backend/</code></th><td>C++, JavaScript, and WebAssembly generation.</td></tr>
+    <tr><th scope="row"><code>include/zenith/game/</code></th><td><a href="sdk-index.html">Game SDK source</a>, including scene hosting, world state, and rendering.</td></tr>
+    <tr><th scope="row"><code>include/zenith/ffi/</code></th><td>Native dynamic library and optional Python bridges.</td></tr>
+    <tr><th scope="row"><code>src/lsp/</code></th><td>Language Server Protocol implementation.</td></tr>
+    <tr><th scope="row"><code>examples/game_sdk/</code></th><td><a href="examples.html">Game samples</a> and demonstrations.</td></tr>
+    <tr><th scope="row"><code>tests/runtime/</code></th><td>SDK unit and integration checks.</td></tr>
+  </tbody>
+</table>
+</div>

@@ -1,0 +1,14 @@
+<h2 id="standard-library">Import the standard library</h2>
+<p><code>import std.io;</code> is the import used by the console examples. It supplies <code>print()</code> and <code>println()</code>. The compiler recognizes built-in math types such as <code>Vec2</code> and <code>Vec3</code> in source.</p>
+
+<h2 id="declare-a-built-in">Declare a runtime built-in</h2>
+<p>A C foreign block declares a function supplied by the runtime. Match the argument and return types of the built-in. The input example uses the following declaration.</p>
+<pre data-language="Zenith"><code>@library("builtin")
+foreign "C" {
+    Float getAxis(String negativeKey, String positiveKey);
+}</code></pre>
+<p>The call <code>getAxis("a", "d")</code> returns a float for the opposing keys. Some built-ins map to different implementations in native and web output. Check <a href="input.html">input</a> for target-specific key names.</p>
+
+<h2 id="native-libraries">Use a native library</h2>
+<p>The checkout includes a dynamic library loading header and an optional Python bridge. They are native interfaces with their own dependencies and ABI requirements. Use the <a href="architecture.html#platform-dispatch">platform runtime map</a> to find those entry points.</p>
+<p>The CLI also contains Rust and Dart bridge scaffolding and package management commands. Availability in the CLI identifies a tooling path. Check the generated package and its target build before using it in a game.</p>

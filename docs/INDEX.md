@@ -2,8 +2,11 @@
 
 Zenith is a code-first game SDK and language. Start with game examples; use subsystem guides when working on compiler or runtime code.
 
+After building the compiler, run `python scripts/build_docs.py` from the repository root and open `build/docs-site/index.html`. Follow the 2D token collection and first 3D scene tutorials, or browse the language guides, game systems, development and deployment, and troubleshooting. The site generates its Scene signature index and source catalogs from the compiler, game headers, and examples in your checkout.
+
 ## Getting started
 
+- [Engine guide](ENGINE_GUIDE.md)
 - [Project overview and commands](../README.md)
 - [Installation](getting-started/installation.md)
 - [Quick start](getting-started/quickstart.md)

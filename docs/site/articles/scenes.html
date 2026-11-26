@@ -1,0 +1,27 @@
+<h2 id="startup">Start the scene</h2>
+<p><code>main()</code> constructs the scene and calls <code>scene.run()</code>. The native host calls <code>onLoad()</code> once to initialize the scene. Create entities and cameras here, set the background, and turn on automatic rendering for the world you want to draw.</p>
+<p>Spawn methods return <code>EntityId</code> values. A typed view such as <code>transform2D(id)</code> lets you access the corresponding entity's state. See <a href="scene-api.html">Scene API</a> for signatures.</p>
+
+<h2 id="frame-updates">Update each frame</h2>
+<p><code>onFrame(dt)</code> runs once per frame before that frame's fixed steps. The runtime caps elapsed time using <code>maxFrameDelta</code>. Use this hook for input, camera adjustments, and visual state.</p>
+
+<h2 id="fixed-updates">Simulate at a fixed interval</h2>
+<p>The host accumulates frame time and calls <code>onFixedUpdate(dt)</code> at intervals of <code>fixedDeltaTime</code>. A frame may have zero or several fixed steps. The host limits catch-up using <code>maxFixedStepsPerFrame</code> and discards excess whole steps.</p>
+<p>When <code>autoSimulatePhysics</code> is enabled, the runtime applies physics after <code>onFixedUpdate()</code>, then synchronizes transforms. Read the result in <code>onPostPhysics(dt)</code>. When the scene is paused, <code>onFrame()</code> still runs and fixed stepping stops.</p>
+
+<h2 id="timing-settings">Native timing settings</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Effect</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>fixedDeltaTime</code></th><td>1/60 second</td><td>Simulation time used by each fixed step.</td></tr>
+    <tr><th scope="row"><code>maxFrameDelta</code></th><td>0.25 second</td><td>Caps the elapsed time passed into the scene update.</td></tr>
+    <tr><th scope="row"><code>maxFixedStepsPerFrame</code></th><td>8</td><td>Limits how many fixed steps one frame can run.</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Use <code>lastSubstepCount()</code> to see the most recent step count and <code>framesWithDroppedSteps()</code> to detect frames that hit the catch-up limit.</p>
+
+<h2 id="draw-and-shutdown">Draw and shut down</h2>
+<p>Use <code>onDraw(canvas, alpha)</code> to draw a canvas overlay. The <code>alpha</code> argument is the interpolation fraction between fixed steps. The engine can also draw world entities if automatic world rendering is enabled.</p>
+<p>The native host stops its owned tasks before calling <code>onShutdown()</code> and releases its renderer caches while the graphics context is still available. Use the shutdown hook for resources owned by the scene.</p>

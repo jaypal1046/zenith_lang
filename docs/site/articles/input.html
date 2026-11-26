@@ -1,0 +1,17 @@
+<h2 id="held-keys">Read held keys</h2>
+<p>Use held-key state for continuous movement. An axis combines two keys into a value from −1 to 1. For example, <code>getAxis("a", "d")</code> is −1 while A is held alone, 1 while D is held alone, and 0 if both or neither are held.</p>
+<pre data-language="Zenith"><code>@library("builtin")
+foreign "C" {
+    Bool isKeyPressed(String key);
+    Bool wasKeyPressed(String key);
+    Bool wasKeyReleased(String key);
+    Float getAxis(String negativeKey, String positiveKey);
+}</code></pre>
+<p>Declare the built-ins you use near the top of your source file. See the complete <a href="first-game.html#draw-and-move-a-sprite">Move a Square</a> example for axis-based movement.</p>
+
+<h2 id="key-edges">React to a key press or release</h2>
+<p><code>wasKeyPressed()</code> and <code>wasKeyReleased()</code> report transitions for the current frame. Use a press for toggles such as pause or for actions you want to trigger once. Key names can differ by target. The <a href="source/gameplay_input.zen">gameplay input example</a> uses <code>"Space"</code> on native and <code>" "</code> on the web.</p>
+
+<h2 id="mouse-capture">Manage mouse capture</h2>
+<p>Motor Hall uses <code>setMouseCaptured()</code> and mouse deltas for free look on Windows. Capture can fail when the window is unfocused or the pointer is outside the capture area. Focus the window and place the pointer inside before retrying. Motor Hall releases capture on pause or focus loss.</p>
+<p><a href="examples.html#motor-hall">Run Motor Hall and try the controls</a>.</p>

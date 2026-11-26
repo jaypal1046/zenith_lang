@@ -1,0 +1,24 @@
+<h2 id="run-the-complete-game">Run the complete game</h2>
+<p>This project turns <a href="first-game.html">Move a Square</a> into a complete 2D game. You will move a green player, collect three yellow tokens, see the win message, and restart with R. It uses solid-color sprites and requires no asset files.</p>
+<p>In the Windows Zenith checkout, create a fresh project and replace its <code>lib/main.zen</code> with <a href="source/collect-tokens.zen" download>collect-tokens.zen</a>. Run the build script from <code>token_game</code> after saving the file.</p>
+<pre data-language="PowerShell"><code>.\zenith.exe create token_game
+Set-Location token_game
+# Replace lib/main.zen with the complete source below.
+.\desktop\build.bat</code></pre>
+{{example:collect-tokens.zen}}
+
+<h2 id="setup-and-movement">Set up the scene and move the player</h2>
+<p><code>onLoad()</code> creates the camera, sprites, and two box colliders. The token collider is a trigger. This game moves the player explicitly, so it disables automatic physics. The colliders still define shapes for the overlap query.</p>
+<p><code>onFixedUpdate()</code> calls <code>moveAndCollect()</code> while the game is active. That method reads the movement axes, multiplies speed by the fixed step in seconds, and clamps the position to the play area. Each axis is capped separately, so moving diagonally is faster than moving along one axis.</p>
+
+<h2 id="scoring-and-restart">Count tokens and reset the game</h2>
+<p><code>overlaps2D(player, token)</code> reads the current collider state after movement. A hit increases <code>score</code>. The first two hits relocate the token to a different position, so waiting on the same spot counts only once. After three hits, <code>won</code> stops movement and makes the draw callback show the win message.</p>
+<p>R is checked with <code>wasKeyPressed()</code> in <code>onFrame()</code>. A press resets the player, token, score, and win state. The frame callback still handles this key when fixed updates skip movement after a win.</p>
+
+<h2 id="verify-behavior">Verify the game behavior</h2>
+<ol>
+  <li>Hold D from the start. The counter should change from 0/3 to 1/3 as you reach the first token.</li>
+  <li>Release D, then move to the other two token positions. After the third pickup, movement should stop and the win message should appear.</li>
+  <li>Press R. The counter should return to 0/3 and movement should work again.</li>
+</ol>
+<p>If the player is invisible, check that <code>autoRenderWorld2D</code> is true and that a primary camera exists. If pickups fail, verify both colliders and call <code>setEntityPosition2D()</code> before <code>overlaps2D()</code>. See <a href="testing.html">test and debug games</a> for headless and window checks.</p>

@@ -1,0 +1,20 @@
+<h2 id="state-and-events">Manage state and events</h2>
+<p>The <a href="sdk-index.html#zenith-state">native state stack</a> supports screen transitions such as gameplay and pause. Rendering uses a snapshot, so a transition during rendering takes effect in the next render pass. The <a href="sdk-index.html#zenith-event">event bus</a> is synchronous. Listener changes during dispatch apply to a later publication. Synchronize access if several threads share the bus.</p>
+
+<h2 id="gameplay-helpers">Find gameplay building blocks</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Area</th><th scope="col">Native source</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Characters and AI</th><td><a href="sdk-index.html#zenith-behavior-tree">Behavior trees</a>, <a href="sdk-index.html#zenith-pathfinding">pathfinding</a>, <a href="sdk-index.html#zenith-steering2d">2D steering</a>.</td></tr>
+    <tr><th scope="row">Progression and narrative</th><td><a href="sdk-index.html#zenith-inventory">Inventory</a>, <a href="sdk-index.html#zenith-quest">quests</a>, <a href="sdk-index.html#zenith-dialogue">dialogue</a>, <a href="sdk-index.html#zenith-save-system">save helpers</a>.</td></tr>
+    <tr><th scope="row">World building</th><td><a href="sdk-index.html#zenith-tilemap">Tilemaps</a>, <a href="sdk-index.html#zenith-autotile">autotiling</a>, <a href="sdk-index.html#zenith-dungeon-gen">dungeon generation</a>.</td></tr>
+    <tr><th scope="row">Feedback and presentation</th><td><a href="sdk-index.html#zenith-particles">Particles</a>, <a href="sdk-index.html#zenith-camera-fx">camera effects</a>, <a href="sdk-index.html#zenith-post-processing">post processing</a>, <a href="sdk-index.html#zenith-video">video helpers</a>.</td></tr>
+    <tr><th scope="row">Networking</th><td><a href="sdk-index.html#zenith-network">Native networking source</a> and a <a href="source/multiplayer_coop_game.zen">multiplayer example</a> to inspect.</td></tr>
+  </tbody>
+</table>
+</div>
+<p>These links identify native implementations to inspect. Check the header's dependencies, Zenith bindings, and target tests before using a helper in a game. The <a href="sdk-index.html">native SDK index</a> lists the rest of the headers in the checkout.</p>
+
+<h2 id="prototype-examples">Evaluate prototype examples</h2>
+<p>The example directory also includes experiments covering advanced rendering, AI, multiplayer, and VR. Browse their source from <a href="examples.html#source-catalog">the example catalog</a>. Use the <a href="platforms.html">platform matrix</a> and a targeted build before relying on a feature for a target.</p>

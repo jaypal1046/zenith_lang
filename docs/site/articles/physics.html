@@ -1,0 +1,13 @@
+<h2 id="bodies-colliders-and-triggers">Bodies colliders and triggers</h2>
+<p>Transforms define where entities are. Colliders define shapes for collision and queries. Attach a 2D or 3D body when the physics system should integrate its motion. A trigger is a collider used for detection without a solid response.</p>
+<p>For example, Motor Hall calls <code>attachBoxCollider3D(car, 2.29, 1.56, 4.26, false)</code> to add a solid shape around the display car. Shape size and offset can differ from the visible mesh.</p>
+
+<h2 id="fixed-step-physics">Use fixed steps for simulation</h2>
+<p>With <code>autoSimulatePhysics</code> enabled, the host registers bodies and steps physics after <code>onFixedUpdate()</code>. Read resolved positions in <code>onPostPhysics()</code>. Use <code>onFrame()</code> to read input or update the camera. See the <a href="scenes.html#fixed-updates">scene timing guide</a> for catch-up limits.</p>
+
+<h2 id="character-controls">Move a character</h2>
+<p>The native 3D example creates a controller with <code>spawnCharacter3D()</code>, attaches a sphere collider, and configures speed, acceleration, and jump settings through <code>character3D(id)</code>. <code>setCharacterMoveRelative3D(id, right, forward, yaw)</code> converts movement into the camera's horizontal basis. Pass yaw in radians and call <code>jumpCharacter3D(id)</code> for a jump request.</p>
+<p>The <a href="source/interactive_scene_3d.zen">Motor Hall source</a> shows how those calls work together with grounded movement and input state.</p>
+
+<h2 id="layers-and-raycasts">Filter collisions and query the scene</h2>
+<p><code>setEntityLayerMask(id, layerBits, maskBits)</code> assigns a collider's category and what it can collide with. For interactions, <code>raycastCamera3D(camera, maxDistance, layerMask)</code> casts along the camera center ray and returns the nearest matching hit. Motor Hall uses it to decide when to show the lighting panel prompt.</p>

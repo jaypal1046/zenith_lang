@@ -1,0 +1,10 @@
+<h2 id="build-the-source-sdk">Build the Windows source SDK</h2>
+<p>Run the packaging script from the Windows repository root with Python and GCC available.</p>
+<pre data-language="PowerShell"><code>python scripts/package_sdk.py</code></pre>
+<p>The script writes a source ZIP under <code>build/sdk_package/</code>. It includes compiler sources, headers, selected asset-free samples, build instructions, the license, and a file-hash manifest. GCC and the Windows system libraries are prerequisites on the destination machine.</p>
+
+<h2 id="verify-the-bundle">Verify the bundle</h2>
+<p>The script extracts the archive, checks its manifest, rebuilds the compiler, and builds the samples from a separate directory. Review the check report and logs before sharing the bundle. For installation validation, repeat the build on a clean target machine.</p>
+
+<h2 id="prepare-a-game-build">Prepare a game build</h2>
+<p>A game release needs the executable or web output and the assets its paths refer to. For a Windows build, use the game project's desktop script, retain the expected asset layout, and test on a separate Windows setup. See <a href="platforms.html">platform support</a> for the current mobile and web paths.</p>

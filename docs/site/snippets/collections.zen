@@ -1,0 +1,7 @@
+import std.io;
+
+Void main() {
+    let scores = [3, 5, 8];
+    scores.push(13);
+    println("Scores stored: " + scores.length());
+}

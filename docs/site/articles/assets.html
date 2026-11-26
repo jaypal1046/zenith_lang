@@ -1,0 +1,14 @@
+<h2 id="asset-paths">Resolve asset paths</h2>
+<p>The game template starts the executable from the project root so paths such as <code>assets/textures/player.png</code> refer to the project's asset folders. The included Windows 3D launcher starts its samples from the Zenith repository root, so their paths begin with <code>examples/assets/</code>.</p>
+
+<h2 id="textured-mesh">Draw a textured mesh</h2>
+<p>The textured 3D example enables <code>autoRenderWorld3D</code>, creates an OBJ mesh entity, assigns a BMP texture, and spawns a primary camera. Its <code>onFrame()</code> updates the mesh rotation in radians.</p>
+{{example:textured_scene_3d.zen}}
+<p>From the repo root, run <code>.\examples\game_sdk\run_textured_scene_3d.bat</code> to see the car rotate. Change <code>0.5</code> to <code>1.0</code> in the sample and rerun it to double the rotation rate. The Windows 3D texture path supports uncompressed 24-bit BMP images.</p>
+
+<h2 id="background-task-callbacks">Load assets in the background</h2>
+<p>Native scene code can use <code>readFileAsync()</code>, <code>loadMeshAsync()</code>, and <code>preloadTexture3DAsync()</code>. Each call takes success and failure method names, a byte limit, and a timeout. The callback receives a <code>String</code> result or error on the engine thread. Keep scene and GPU operations on that thread.</p>
+<p>Texture decoding runs in the background. The native renderer performs the GPU upload on the context thread. See the <a href="source/async_texture_loading.zen">async texture loading example</a> for the mesh and texture preload sequence.</p>
+
+<h2 id="metadata-and-budgets">Track imports and budgets</h2>
+<p>The asset CLI can import metadata, organize assets into groups and bundles, bake a manifest, and report budget use. See <a href="cli.html#manage-assets">asset commands</a>. A CPU parse or decode budget and GPU texture admission each cover different resources. The 3D renderer's texture budget accounts for its cached texture pixels. Measure temporary decode buffers and driver memory separately.</p>

@@ -1,0 +1,13 @@
+<h2 id="entities-and-components">Entities and components</h2>
+<p>An <code>EntityId</code> identifies an object in the current scene world. Spawn functions add a set of components appropriate for that object. A sprite has a 2D transform and visual state. A camera has projection settings. A collider or body adds a role in physics.</p>
+<p>Access components through typed views such as <code>transform2D(id)</code>, <code>mesh3D(id)</code>, and <code>camera3D(id)</code>. A view writes through to the entity. Check <code>isEntityAlive(id)</code> when you keep IDs across destruction or streaming, and acquire the specific view when you use it.</p>
+
+<h2 id="hierarchy">Build an entity hierarchy</h2>
+<p><code>setParent(child, parent)</code> links entities. World transforms incorporate the parent chain. This is useful when a camera follows a moving actor or a decoration should move with a larger object. Decide whether gameplay code needs the child's local transform or the resulting world position.</p>
+
+<h2 id="prefabs-and-archetypes">Reuse prefab builders and archetypes</h2>
+<p>In Zenith, call <code>registerPrefabCallback("enemy", "buildEnemy")</code> with a scene method that configures the new <code>EntityId</code>. Then call <code>instantiatePrefab("enemy", "EnemyA")</code>. Use <code>instantiateArchetype(templateRoot, name)</code> to clone an existing hierarchy instead. See <code>tests/language_tests/test_scene_streaming.zen</code> in the checkout for both approaches.</p>
+
+<h2 id="streamed-groups">Load and unload groups</h2>
+<p>Register a scene stream callback, load a named instance with <code>loadSceneStream(streamName, instanceName)</code>, and unload it with <code>unloadSceneStream(instanceName)</code>. Keep the stream name and instance name distinct. After unload, check cached entity IDs before using them.</p>
+<p>Use <a href="testing.html#headless-tests">headless SDK tests</a> to study streaming ownership and <a href="scene-api.html">the Scene API</a> for related calls.</p>

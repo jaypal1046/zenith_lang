@@ -1,0 +1,27 @@
+<h2 id="built-in-types">Built in types</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Type</th><th scope="col">Example</th><th scope="col">Use</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>Int</code></th><td><code>10</code></td><td>Whole-number counts and scores.</td></tr>
+    <tr><th scope="row"><code>Float</code></th><td><code>1.5</code></td><td>Positions, elapsed seconds, and other fractional values.</td></tr>
+    <tr><th scope="row"><code>Bool</code></th><td><code>true</code></td><td>Conditions and on or off settings.</td></tr>
+    <tr><th scope="row"><code>String</code></th><td><code>"Player"</code></td><td>Text, names, and paths.</td></tr>
+    <tr><th scope="row"><code>Void</code></th><td><code>Void main()</code></td><td>A function that returns no value.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="lists">Store values in a list</h2>
+<p>A list literal uses square brackets. Use <code>push()</code> to add a value of the same type and <code>length()</code> to read the item count. The example prints <code>Scores stored: 4</code>.</p>
+{{example:collections.zen}}
+<p><a href="source/collections.zen" download>Download the list example</a> and use the <a href="first-program.html#compile-and-run">native compile steps</a>.</p>
+
+<h2 id="vector-math">Work with vectors</h2>
+<p><code>Vec2</code>, <code>Vec3</code>, <code>Vec4</code>, and <code>Mat4</code> are built-in math types. A 2D velocity of (3, 4) over two seconds gives a displacement of (6, 8), with length 10.</p>
+{{example:vector-types.zen}}
+<p><a href="source/vector-types.zen" download>Download the vector example</a>.</p>
+<p>The Windows console prints <code>Distance: 10.000000</code>.</p>
+
+<h2 id="resource-types">Refer to resources by type</h2>
+<p>Constructors such as <code>texture("asset://textures/player.png")</code>, <code>audio(...)</code>, and <code>mesh(...)</code> create typed references with a path. Use the matching loading API to resolve the data. See <a href="assets.html">assets</a> for the renderer's supported formats and path rules.</p>

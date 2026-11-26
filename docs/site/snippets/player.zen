@@ -1,0 +1,18 @@
+import std.io;
+
+class Player() {
+    Int health = 100;
+
+    Void takeDamage(amount: Int) {
+        health = health - amount;
+        if (health < 0) {
+            health = 0;
+        }
+    }
+}
+
+Void main() {
+    Player player = Player();
+    player.takeDamage(25);
+    println("Health: " + String(player.health));
+}

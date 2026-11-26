@@ -1,0 +1,29 @@
+<div class="route-list">
+  <a href="install.html"><strong>Install Zenith</strong><span>Build the Windows compiler and check your toolchain.</span></a>
+  <a href="first-program.html"><strong>Write your first program</strong><span>Compile a small <code>.zen</code> file and see its output.</span></a>
+  <a href="first-game.html"><strong>Build your first game</strong><span>Create a scene, draw a sprite, and move it with the keyboard.</span></a>
+  <a href="language.html"><strong>Learn the language</strong><span>Start with variables, types, functions, and control flow.</span></a>
+</div>
+
+<h2 id="how-zenith-works">How Zenith works</h2>
+<p>The compiler parses and type-checks your Zenith source. For a Windows native game it produces C++, which GCC builds into an executable. When your game calls <code>scene.run()</code>, the runtime takes over window events, input, simulation, and rendering.</p>
+<ol class="pipeline" aria-label="Native build steps">
+  <li>Zenith source</li><li>Generated C++</li><li>Native executable</li>
+</ol>
+<p>The web target generates HTML and JavaScript for the browser. Try the <a href="examples.html#browser-demo">playable input example</a> to see a scene driven by browser keyboard events.</p>
+
+<h2 id="build-a-project">Build a project</h2>
+<div class="route-list">
+  <a href="collect-tokens.html"><strong>Token collection game</strong><span>Build a complete 2D game with pickups, scoring, a win state, and restart.</span></a>
+  <a href="first-3d.html"><strong>Your first 3D scene</strong><span>Run a textured mesh, add a directional light, and debug the frame.</span></a>
+</div>
+
+<h2 id="find-a-reference">Find a reference</h2>
+<div class="route-list">
+  <a href="scenes.html"><strong>Game development</strong><span>Scene lifecycle, entities, physics, rendering, input, audio, and game UI.</span></a>
+  <a href="workflow.html"><strong>Tools and deployment</strong><span>Iteration, diagnostics, SDK verification, and packaging.</span></a>
+  <a href="scene-api.html"><strong>Scene API</strong><span>Look up Zenith scene methods and typed component views.</span></a>
+  <a href="sdk-index.html"><strong>Native SDK source</strong><span>Search every game header in the checkout.</span></a>
+</div>
+<p>See <a href="platforms.html">platform support</a> for each target's current runtime path.</p>
+<p>Look up exact types in the <a href="scene-signatures.html">generated Scene signature index</a>, or use <a href="troubleshooting.html">troubleshooting</a> to identify a build or runtime issue.</p>

@@ -65,11 +65,15 @@ class GameplayInputSample() {
             player_y = 20.0;
         }
 
-        if (wasKeyPressed("Space")) {
+        String spaceKey = "Space";
+        if (isWeb) {
+            spaceKey = " ";
+        }
+        if (wasKeyPressed(spaceKey)) {
             player_color = "yellow";
             status_text = "Space pressed this frame";
         }
-        if (wasKeyReleased("Space")) {
+        if (wasKeyReleased(spaceKey)) {
             player_color = "green";
             status_text = "Space released this frame";
         }

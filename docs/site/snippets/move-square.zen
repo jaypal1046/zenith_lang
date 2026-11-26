@@ -1,0 +1,29 @@
+@library("builtin")
+foreign "C" {
+    Float getAxis(String negativeKey, String positiveKey);
+}
+
+class MoveSquare() implements Scene {
+    EntityId square;
+
+    Void onLoad() {
+        name = "Move a Square";
+        clearColor = "black";
+        autoRenderWorld2D = true;
+        autoSimulatePhysics = false;
+        drawEntityNames = false;
+        spawnCamera2D("Main camera", 12.0, 8.0, 1.0, true);
+        square = spawnSprite("Square", 12.0, 8.0, 2.0, 2.0, "green");
+    }
+
+    Void onFrame(dt: Float) {
+        Transform2DView pose = transform2D(square);
+        pose.x = pose.x + getAxis("a", "d") * 8.0 * dt;
+        pose.y = pose.y + getAxis("w", "s") * 8.0 * dt;
+    }
+}
+
+Void main() {
+    MoveSquare scene = MoveSquare();
+    scene.run();
+}

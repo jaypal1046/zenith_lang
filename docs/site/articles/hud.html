@@ -1,0 +1,12 @@
+<h2 id="draw-a-hud">Draw a HUD</h2>
+<p>Use the scene's canvas callback for score, status, and debug text. Add this method inside the <code>MoveSquare</code> class in <a href="first-game.html#draw-and-move-a-sprite">the first game</a>. Rebuild and look for the hint above the scene.</p>
+<pre data-language="Zenith"><code>Void onDraw(canvas: Canvas, alpha: Float) {
+    canvas.drawText("WASD to move", 2.0, 1.0, "white");
+}</code></pre>
+<p>The callback receives interpolation <code>alpha</code> as well as the canvas. Keep gameplay state changes in update methods so drawing can read the current frame state.</p>
+
+<h2 id="pause-and-status">Show pause and interaction state</h2>
+<p><a href="source/interactive_scene_3d.zen">Motor Hall</a> changes its overlay based on input capture, pause state, and nearby interactions. Test the overlay and the state transition together. For example, releasing mouse capture should update both the actual input state and the instructions on screen.</p>
+
+<h2 id="ui-helpers">Find reusable game UI</h2>
+<p>Browse the <a href="sdk-index.html#zenith-gui">game GUI header</a> and the HUD helpers in the <a href="sdk-index.html">native header index</a> for elements such as boss bars, minimaps, and status panels. The scene canvas example uses the ordinary Zenith game runtime. The older app widget tooling is a separate code path.</p>

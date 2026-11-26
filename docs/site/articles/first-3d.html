@@ -1,0 +1,31 @@
+<h2 id="launch-the-sample">Launch a 3D scene</h2>
+<p>Build Zenith using the <a href="install.html">Windows setup guide</a>. Run the sample from the repository root, where the OBJ model and BMP texture paths resolve correctly.</p>
+<pre data-language="PowerShell"><code>.\examples\game_sdk\run_textured_scene_3d.bat</code></pre>
+<p>The scene creates a primary camera, loads the sample car mesh, and rotates it. Close the window before rebuilding. The example is <a href="source/textured_scene_3d.zen">textured_scene_3d.zen</a>.</p>
+
+<h2 id="scene-checklist">Read the setup in order</h2>
+<ol>
+  <li><strong>Enable the renderer.</strong> <code>autoRenderWorld3D = true</code> lets the scene host draw the world. The example disables automatic 2D drawing and simulation.</li>
+  <li><strong>Create geometry.</strong> <code>spawnMesh()</code> creates the car entity. Set <code>mesh3D(car).texturePath</code> to its BMP image.</li>
+  <li><strong>Create a camera.</strong> The primary camera starts at (0, 1, 7), facing toward negative Z. The car starts at the origin.</li>
+  <li><strong>Animate the transform.</strong> <code>onFrame(dt)</code> adds radians to <code>rotationY</code>. <code>dt</code> is elapsed time in seconds.</li>
+</ol>
+
+<h2 id="add-lighting">Add a directional light</h2>
+<p>Add the following line at the end of the sample's <code>onLoad()</code>. Rebuild with the same launcher. A light direction, warm color, and intensity now contribute to shading on surfaces with normals. The final argument leaves shadows disabled for this example.</p>
+<pre data-language="Zenith"><code>spawnDirectionalLight3D("Key", 0.0, 0.0, 0.0,
+    -0.5, -1.0, -0.8, "#fff2da", 0.62, false);</code></pre>
+
+<h2 id="diagnose-the-frame">Diagnose an empty or untextured frame</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Symptom</th><th scope="col">Check</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Background only</th><td>Confirm a primary camera and that automatic 3D drawing is enabled. Revert to the sample camera and mesh positions to isolate the view.</td></tr>
+    <tr><th scope="row">Mesh with missing texture</th><td>Check the working directory and <code>texturePath</code>. The sample renderer expects uncompressed 24-bit BMP.</td></tr>
+    <tr><th scope="row">Window or graphics initialization fails</th><td>Run the focused native renderer check below and read the console diagnostics.</td></tr>
+  </tbody>
+</table>
+</div>
+<pre data-language="PowerShell"><code>.\examples\game_sdk\run_textured_scene_3d.bat --check</code></pre>
+<p>For movement, camera-relative look, collisions, and interactions, continue with <a href="examples.html#motor-hall">Motor Hall</a>. Read the <a href="rendering.html">rendering guide</a> for the current Windows renderer's lighting and animation paths.</p>

@@ -1,0 +1,46 @@
+<h2 id="create-a-project">Create a project</h2>
+<pre data-language="PowerShell"><code>.\zenith.exe create my_game</code></pre>
+<p>Creates a game project with <code>lib/main.zen</code>, desktop build scripts, and a gameplay harness. <code>--template=game</code> selects the same template explicitly. The CLI also accepts <code>--template=app</code> and <code>--template=package</code>.</p>
+
+<h2 id="compile-source">Compile source</h2>
+<pre data-language="Command syntax"><code>zenith &lt;file.zen&gt; -target &lt;cpp|web|wasm&gt; -o &lt;output&gt;</code></pre>
+<p>Use <code>cpp</code> for C++ generation, <code>web</code> for browser HTML and JavaScript, and <code>wasm</code> for the WebAssembly target. Use the <a href="platforms.html">platform guide</a> to check the supported runtime path.</p>
+<pre data-language="PowerShell"><code>.\zenith.exe examples/game_sdk/gameplay_input.zen -target web -o gameplay-input.html</code></pre>
+<p>Open <code>gameplay-input.html</code> in your browser. Focus the page and use the arrow keys or WASD to move.</p>
+
+<h2 id="format-a-file">Format a file</h2>
+<pre data-language="Command syntax"><code>zenith format &lt;file.zen&gt;
+zenith format -w &lt;file.zen&gt;</code></pre>
+<p>The first command prints formatted source. Add <code>-w</code> to write the formatting back to the file.</p>
+
+<h2 id="watch-source">Watch a source file</h2>
+<pre data-language="Command syntax"><code>zenith dev &lt;file.zen&gt; -target web --profile debug --flow transpile
+zenith watch &lt;file.zen&gt; -target cpp --flow native</code></pre>
+<p><code>--flow transpile</code> regenerates target code. For native build behavior, use <code>--flow native</code> with the appropriate toolchain. See <a href="workflow.html">development workflow</a>.</p>
+
+<h2 id="manage-assets">Manage project asset metadata</h2>
+<pre data-language="Command syntax"><code>zenith assets import &lt;source&gt; --group &lt;group&gt; --bundle &lt;bundle&gt;
+zenith assets list
+zenith assets bake --out &lt;manifest-path&gt;
+zenith assets budget status
+zenith assets reload --dirty</code></pre>
+<p>The CLI uses <code>zenith_assets.db</code> by default. Pass <code>--db &lt;path&gt;</code> to work with a specific database. Use <code>zenith assets</code> to print the full asset command syntax, including bundle operations and per-type budgets.</p>
+
+<h2 id="package-and-editor-commands">Package and editor commands</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Command</th><th scope="col">Purpose</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>zenith install &lt;url&gt;</code></th><td>Install a package from a Git URL.</td></tr>
+    <tr><th scope="row"><code>zenith list</code></th><td>List installed packages.</td></tr>
+    <tr><th scope="row"><code>zenith lsp</code></th><td>Start the language server on standard input and output.</td></tr>
+    <tr><th scope="row"><code>zenith daemon status</code></th><td>Show the compiler daemon status.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="verify-the-sdk">Verify the SDK</h2>
+<pre data-language="PowerShell"><code>python scripts/verify_sdk.py
+python scripts/verify_sdk.py --native</code></pre>
+<p>Run from the repository root on Windows. The first command covers the headless suite. The second adds the native window, mouse capture, and GPU checks. Keep input-check windows focused when requested. Results and per-check logs are under <code>build/sdk_checks/</code>.</p>
+<p>See <a href="testing.html">testing and debugging</a> for the gameplay harness and focused checks.</p>

@@ -1,0 +1,25 @@
+<h2 id="prerequisites">Before you start</h2>
+<ul>
+  <li>A Windows checkout of <a href="https://github.com/jaypal1046/zenith_lang">Zenith</a>.</li>
+  <li>A C++17-capable GCC toolchain for Windows. Put its <code>bin</code> directory on your PATH so generated game projects can find <code>g++</code>.</li>
+  <li>Python 3 for documentation builds and the SDK verification scripts.</li>
+</ul>
+
+<h2 id="build-the-compiler">Build the compiler</h2>
+<p>Open PowerShell in the Zenith repository root. Confirm that the shell can find GCC, then build the compiler.</p>
+<pre data-language="PowerShell"><code>g++ --version
+.\build.bat</code></pre>
+<p>The build should report that it created <code>zenith.exe</code> in the repository root. The quickstart commands use <code>.\zenith.exe</code> directly from that folder.</p>
+
+<h2 id="choose-a-platform">Choose a platform</h2>
+<p>The tutorials use the Windows native toolchain. See <a href="platforms.html">platform support</a> for web output, other desktop systems, and mobile tooling.</p>
+
+<h2 id="troubleshoot">Troubleshoot setup</h2>
+<dl>
+  <dt>PowerShell cannot find g++</dt>
+  <dd>Add the GCC <code>bin</code> folder to PATH, reopen PowerShell, and run <code>g++ --version</code> again.</dd>
+  <dt>PowerShell cannot find zenith.exe</dt>
+  <dd>Return to the repository root and check that <code>build.bat</code> completed successfully. Use <code>.\zenith.exe</code> to run the executable in the current folder.</dd>
+  <dt>Assets are missing when a sample launches</dt>
+  <dd>Use the launch command shown on its example page. Repository examples resolve their asset paths from the repository root.</dd>
+</dl>

@@ -1,0 +1,16 @@
+<h2 id="target-matrix">Platform and target matrix</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Platform</th><th scope="col">Current development path</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Windows</th><td>The native tutorials use C++ and OpenGL. The SDK verifier includes a headless suite and optional native window, input, and GPU checks.</td></tr>
+    <tr><th scope="row">Web</th><td><code>-target web</code> generates HTML and JavaScript. The playable input example uses the 2D canvas runtime.</td></tr>
+    <tr><th scope="row">Linux and macOS</th><td>The project template generates a desktop shell build script. Native rendering and input parity still need platform testing.</td></tr>
+    <tr><th scope="row">Android and iOS</th><td>Platform runtime headers and build tooling are present. Game-template packaging and device behavior still need verification.</td></tr>
+    <tr><th scope="row">WebAssembly</th><td>The compiler provides a <code>wasm</code> target. Game-runtime coverage needs separate verification.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="choose-a-starting-point">Choose a starting point</h2>
+<p>Use <a href="install.html">Windows setup</a> for the native starter and Motor Hall. Use <a href="cli.html#compile-source">the web build command</a> to try the 2D input example in a browser.</p>

@@ -1,0 +1,8 @@
+<h2 id="fields-and-methods">Fields and methods</h2>
+<p>A class groups data and behavior. This <code>Player</code> stores one field, <code>health</code>, and has one method, <code>takeDamage</code>. Each instance starts with its own health value.</p>
+{{example:player.zen}}
+<p><code>Player()</code> creates an instance. Call its method with <code>player.takeDamage(25)</code> and read the current value with <code>player.health</code>. The example prints <code>Health: 75</code>. <a href="source/player.zen" download>Download the source</a> and use the <a href="first-program.html#compile-and-run">native build commands</a>.</p>
+
+<h2 id="classes-as-scenes">Classes as scenes</h2>
+<p>A game class such as <code>class MoveSquare() implements Scene</code> uses the runtime's scene interface. The class defines lifecycle methods like <code>onLoad()</code> and <code>onFrame(dt)</code> that the engine calls while the scene is running.</p>
+<p>See <a href="first-game.html#draw-and-move-a-sprite">Move a Square</a> for a complete scene and <a href="scenes.html">the scene lifecycle</a> for callback timing.</p>

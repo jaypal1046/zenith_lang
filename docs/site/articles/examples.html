@@ -1,0 +1,30 @@
+<h2 id="browser-demo">Gameplay input</h2>
+<p>This 2D canvas example is compiled from Zenith source. Move the rectangle with WASD or the arrow keys. Hold Space to change its color and observe the press and release messages.</p>
+<div class="actions">
+  <button class="button primary" type="button" id="demo-toggle" aria-controls="demo-mount" aria-expanded="false" hidden>Start demo</button>
+  <a href="gameplay-input.html">Open standalone</a>
+  <a href="source/gameplay_input.zen">View Zenith source</a>
+</div>
+<div id="demo-mount" hidden></div>
+
+<h2 id="motor-hall">Motor Hall</h2>
+<p>Try camera-relative movement, collisions, mouse capture, and scene interactions on Windows. Run the following command from the repository root.</p>
+<pre data-language="PowerShell"><code>.\examples\game_sdk\run_textured_scene_3d.bat --interactive</code></pre>
+<p><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> move, arrow keys look, <kbd>Space</kbd> jumps, <kbd>Shift</kbd> sprints, <kbd>P</kbd> toggles mouse capture, and <kbd>Esc</kbd> pauses. When the interaction prompt appears, <kbd>E</kbd> toggles the display lighting.</p>
+<figure>
+  <img src="media/motor-hall.png" width="640" height="360" alt="A teal car displayed on a platform in Zenith's Motor Hall scene" loading="lazy">
+  <figcaption>Motor Hall rendered by the native Zenith runtime.</figcaption>
+</figure>
+<p><a href="source/interactive_scene_3d.zen">View Motor Hall source</a> or follow the <a href="assets.html#textured-mesh">smaller textured mesh example</a>.</p>
+
+<h2 id="last-lantern">The Last Lantern</h2>
+<p>This C++ experiment sequences a camera, a segmented character, and lights, then captures frames from the Windows OpenGL renderer.</p>
+<figure>
+  <img src="media/last-lantern.png" width="640" height="360" alt="A blue segmented character stands beside a glowing lantern" loading="lazy">
+  <figcaption>A frame from the scripted render.</figcaption>
+</figure>
+<p><a href="source/render.cpp">View the capture source</a>.</p>
+
+<h2 id="source-catalog">Zenith example source catalog</h2>
+<p>Browse the Zenith examples present in this checkout. Some are tests or prototypes that require their own assets and runtime configuration. Use the launch steps above for the browser and Motor Hall examples.</p>
+{{example-catalog}}

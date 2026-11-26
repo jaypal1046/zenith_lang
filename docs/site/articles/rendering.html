@@ -1,0 +1,14 @@
+<h2 id="draw-a-2d-world">Draw a 2D world</h2>
+<p>Enable <code>autoRenderWorld2D</code>, spawn a primary camera, and add sprites. The scene draws the world through the camera during rendering. <code>sprite2D(id)</code> exposes fields such as size, color, and sort order. The <a href="first-game.html">first game tutorial</a> builds this setup with a single colored square.</p>
+
+<h2 id="draw-a-3d-world">Draw a 3D world</h2>
+<p>Use <code>autoRenderWorld3D</code> and a primary perspective camera. <code>spawnMesh()</code> adds the geometry and <code>mesh3D(id)</code> controls tint, visibility, and texture path. Use <code>transform3D(id)</code> for position, scale, and rotation. The mesh loader demonstrated in the tutorials reads OBJ geometry, and the 3D renderer sample uses BMP textures.</p>
+<p>The <a href="assets.html#textured-mesh">textured car example</a> has one mesh and one camera, which makes it a useful starting point for debugging.</p>
+
+<h2 id="lighting">Light the scene</h2>
+<p>Motor Hall adds one directional light and several point lights. The Windows OpenGL renderer uses available light slots for ambient and diffuse shading with mesh normals. <code>spawnPointLight3D()</code> accepts a color, intensity, and range. In the example, <code>pointLight3D(id).enabled</code> changes which display lights are active.</p>
+<p>The sample uses fixed-function lighting. Treat custom shaders, shadow rendering, and other native backends as separate integration work.</p>
+
+<h2 id="animation">Bind and play an animation</h2>
+<p>The attendant in Motor Hall binds a <code>.zanim</code> animation to its OBJ mesh. Its weights follow the mesh's expanded vertex order. Code checks <code>bindAnimation3D(id, path)</code> before calling <code>playAnimation3D(id, clip, loop, blendSeconds)</code>. The example loops an idle clip and triggers a greeting.</p>
+<p>See <a href="examples.html#motor-hall">Motor Hall</a> for controls and the <a href="sdk-index.html#zenith-animation3d">animation header</a> for the file reader and playback code.</p>

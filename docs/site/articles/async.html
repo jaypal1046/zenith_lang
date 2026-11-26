@@ -1,0 +1,13 @@
+<h2 id="await-outside-the-loop">Await a result outside the game loop</h2>
+<p>A standalone <code>async</code> function returns a future. In console <code>main()</code>, <code>await</code> waits for the result. This example prints <code>Points: 42</code>.</p>
+{{example:async-value.zen}}
+<p><a href="source/async-value.zen" download>Download the async example</a>. Async instance methods are currently rejected by the compiler.</p>
+
+<h2 id="scene-callbacks">Deliver results to a scene</h2>
+<p>Inside the native game loop, a pending <code>await</code>, <code>wait()</code>, or <code>get()</code> is rejected because it would block frames. Use <code>awaitFuture(future, successName, failureName, timeoutMs)</code> to observe a <code>Future&lt;String&gt;</code> and receive the result during engine-thread polling.</p>
+{{example:async_future_completion.zen}}
+<p>The method names refer to synchronous <code>Void(String)</code> callbacks. The return value is a task ID. Use <code>cancelAsyncTask(id)</code> to cancel observation. A timeout of <code>-1</code> disables the deadline. Cancellation detaches observation, and the external producer can keep running.</p>
+
+<h2 id="owned-workers">Run scene owned workers</h2>
+<p><code>startAsyncTask()</code> takes a string-to-string worker, an input string, two callback names, and a timeout. Keep worker code independent of scene objects and graphics state. Apply results in a callback. The host drains owned work during shutdown, so long-running workers can still delay exit.</p>
+<p>See the <a href="source/async_scene_tasks.zen">scene task example</a> and <a href="assets.html#background-task-callbacks">async asset loading</a>.</p>

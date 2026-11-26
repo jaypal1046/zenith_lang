@@ -1,0 +1,20 @@
+<h2 id="identify-the-failing-stage">Identify the failing stage</h2>
+<p>Build a small example with the same target and notice where it fails. A parser error comes from the Zenith source. A linker error comes after C++ generation. A window, input, or asset problem occurs after the executable starts.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Symptom</th><th scope="col">Where to start</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Compiler command is missing</th><td>Open PowerShell in the repository root, check <code>g++ --version</code>, run <code>.\build.bat</code>, and check for <code>zenith.exe</code>. From this directory use <code>.\zenith.exe</code>.</td></tr>
+    <tr><th scope="row">Parser or type error</th><td>Read the first diagnostic and check the preceding line for a missing delimiter. Look up the required argument types in the <a href="scene-signatures.html">signature index</a>. Rebuild the smallest source that still produces the error.</td></tr>
+    <tr><th scope="row">C++ compile or link error</th><td>Try the <a href="first-program.html#compile-and-run">Hello World build</a> with the same GCC executable. Check the include directory and link flags in the actual launcher output.</td></tr>
+    <tr><th scope="row">Black or empty scene</th><td>Check that the expected world renderer is on and the primary camera can see the sprite or mesh. For 3D, start with the <a href="first-3d.html#diagnose-the-frame">sample camera and geometry</a>.</td></tr>
+    <tr><th scope="row">Missing asset</th><td>Check the working directory, including whether you launched from the repo root or the generated project root. Read the file path and renderer format in the <a href="assets.html">asset guide</a>.</td></tr>
+    <tr><th scope="row">Mouse look is inactive</th><td>In Motor Hall, focus the window, move the pointer inside, and press P. Check the pause screen and try the arrow keys to verify keyboard look independently.</td></tr>
+    <tr><th scope="row">Fixed updates stop</th><td>Check <code>paused</code>, a positive <code>fixedDeltaTime</code>, and <code>maxFixedStepsPerFrame</code>. Inspect <code>lastSubstepCount()</code> and <code>framesWithDroppedSteps()</code>.</td></tr>
+    <tr><th scope="row">Async result never arrives</th><td>Check that the scene has a running host and that both callback names match synchronous <code>Void(String)</code> methods. Check the failure callback and timeout. See <a href="async.html#scene-callbacks">scene callbacks</a>.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="record-a-reproducible-failure">Record a reproducible failure</h2>
+<p>Keep the smallest <code>.zen</code> file that triggers the problem, the command that ran it, the target and GCC version, the working directory, and the first diagnostic. For runtime failures, capture the sequence of inputs or window actions and the expected result. Record whether the same behavior appears in the <a href="testing.html">headless harness or a native window</a>.</p>

@@ -1,0 +1,23 @@
+<h2 id="create-the-project">Create the project</h2>
+<p>From the <a href="install.html">built Zenith checkout</a>, create and launch a starter game in PowerShell.</p>
+<pre data-language="PowerShell"><code>.\zenith.exe create my_game
+Set-Location my_game
+.\desktop\build.bat</code></pre>
+<p>The project uses <code>lib/main.zen</code> for its entry point and <code>assets/</code> for game resources. Close the starter window before rebuilding.</p>
+
+<h2 id="draw-and-move-a-sprite">Draw and move a sprite</h2>
+<p>Replace <code>lib/main.zen</code> with the following complete scene. This example draws a solid-color sprite and needs no external assets. <a href="source/move-square.zen" download>Download the source</a>.</p>
+{{example:move-square.zen}}
+<p>Run <code>.\desktop\build.bat</code> again from <code>my_game</code>. The game displays a green square on a black background. Focus the window and use W, A, S, and D to move the square.</p>
+
+<h2 id="read-the-example">Read the example</h2>
+<dl>
+  <dt><code>foreign "C"</code></dt>
+  <dd>The <code>@library("builtin")</code> declaration binds <code>getAxis</code> to input provided by the runtime.</dd>
+  <dt><code>onLoad()</code></dt>
+  <dd>The scene enables automatic 2D drawing and creates a camera and a sprite. The sprite's <code>EntityId</code> lets later callbacks find it.</dd>
+  <dt><code>onFrame(dt)</code></dt>
+  <dd>Each frame, <code>getAxis</code> returns the difference between the positive and negative keys. Multiplying by <code>dt</code> scales movement by elapsed seconds.</dd>
+</dl>
+<p>Try doubling <code>8.0</code> to change speed. Movement here changes the transform directly. For collision-driven movement, use the physics and character APIs with the <a href="scenes.html#fixed-updates">fixed update</a>.</p>
+<p>Continue with the <a href="collect-tokens.html">token collection game</a> for a goal, scoring, a HUD, and restart. For the native 3D path, follow <a href="first-3d.html">your first 3D scene</a>.</p>

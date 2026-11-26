@@ -1,0 +1,9 @@
+<h2 id="audio-sources">Place sources and listeners</h2>
+<p>Use <code>spawnAudioSource2D(name, clipPath, x, y, playOnAwake)</code> or the 3D equivalent with a <code>z</code> coordinate to create audio state on an entity. Scene views such as <code>audioSource2D(id)</code> expose source settings. A listener can follow a camera through the entity hierarchy.</p>
+<p><code>playAudio(id)</code> and <code>stopAudio(id)</code> update the scene component's playback flag. Check your output path separately when you need audible playback. See the source and listener state in <a href="source/code_first_scene.zen">the code-first scene</a>.</p>
+
+<h2 id="native-wav">Play a WAV with the native audio manager</h2>
+<p><a href="sdk-index.html#zenith-audio"><code>AudioManager</code></a> includes a C++ WAV playback path using Windows Multimedia. Use a WAV file relative to the running project's root. A Windows C++ program linking this path needs <code>winmm</code>.</p>
+
+<h2 id="audio-mixing-and-spatial">Find mixing and spatial calculations</h2>
+<p>The <a href="sdk-index.html#zenith-audio-mixer">audio mixer</a> and <a href="sdk-index.html#zenith-spatial-audio">spatial audio</a> headers contain supporting calculations. End-to-end multi-voice mixing, streaming, and playback backend parity need separate verification.</p>

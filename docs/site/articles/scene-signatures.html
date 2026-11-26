@@ -1,0 +1,19 @@
+<p>The tables are generated from the compiler's Scene method, property, and component-view lookup tables in <code>src/frontend/semantic.cpp</code>. The site search links directly to each entry. Use the <a href="scene-api.html">Scene API guide</a> for example calls and behavior.</p>
+<p>The index describes compiler-recognized signatures. Some methods have special compiler rules, defaults, or target-specific behavior. Check a guide or source example before using an unfamiliar method.</p>
+<div class="signature-filter" hidden>
+  <label for="signature-query">Filter signatures</label>
+  <input type="search" id="signature-query" placeholder="Try EntityId or Camera3DView" autocomplete="off">
+  <p id="signature-results" role="status"></p>
+</div>
+
+<h2 id="registered-methods">Registered methods</h2>
+<p>Argument types appear in declaration order, followed by the return type. In <a href="#method-attachboxcollider3d"><code>attachBoxCollider3D</code></a>, the floats represent width, height, and depth. The final Boolean tells the scene whether the collider is a trigger.</p>
+{{scene-methods}}
+
+<h2 id="scene-properties">Scene properties</h2>
+<p>Read or set these properties on a scene. See <a href="scenes.html#timing-settings">native timing settings</a> for the defaults and units.</p>
+{{scene-properties}}
+
+<h2 id="view-fields">View and result fields</h2>
+<p>The fields below are recognized by the compiler for each listed type. Views expose runtime state. Result types such as <a href="#view-raycasthit3dresult"><code>RaycastHit3DResult</code></a> describe one query result. Check <code>hit</code> before using the hit entity or contact coordinates.</p>
+{{scene-views}}

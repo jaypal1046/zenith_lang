@@ -1,0 +1,15 @@
+<h2 id="write-the-program">Write the program</h2>
+<p>After <a href="install.html">building the compiler</a>, create <code>hello.zen</code> in the repository root and paste this example. You can also <a href="source/hello.zen" download>download the source</a>.</p>
+{{example:hello.zen}}
+<p><code>import std.io;</code> brings in console I/O. The compiler uses <code>main()</code> as the entry point. Its return type, <code>Void</code>, means it returns no value.</p>
+
+<h2 id="compile-and-run">Compile and run</h2>
+<p>Run these commands from the repository root. The first command generates C++. The second compiles that file with the SDK headers and Windows libraries.</p>
+<pre data-language="PowerShell"><code>.\zenith.exe hello.zen -target cpp -o hello.cpp
+g++ -std=c++17 -Iinclude hello.cpp -o hello.exe -lwinhttp -lws2_32 -lopengl32 -lgdi32 -luser32
+.\hello.exe</code></pre>
+<p>The program prints the following line.</p>
+<pre><code>Hello, Zenith!</code></pre>
+
+<h2 id="try-a-change">Try a change</h2>
+<p>Change the text inside <code>println()</code> and run the three commands again. The final line is printed by the native executable. Next, follow <a href="first-game.html">your first game</a> to give the program a scene and a window.</p>

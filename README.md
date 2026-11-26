@@ -47,6 +47,8 @@ Secondary or maintenance-only areas:
 
 ## Quick Start
 
+After building the compiler, run `python scripts/build_docs.py` and open `build/docs-site/index.html` for the guided tutorials, language and API references, and playable examples. The [engine guide](docs/ENGINE_GUIDE.md) covers the native scene workflow in Markdown.
+
 To test the engine's Zenith-authored 3D path, build the compiler and run `examples\game_sdk\run_textured_scene_3d.bat`. The [textured scene example](examples/game_sdk/textured_scene_3d.zen) creates and animates a textured mesh through scene APIs; the runtime draws it automatically. Add `--check` to the launcher for GPU integration checks.
 
 ## SDK verification

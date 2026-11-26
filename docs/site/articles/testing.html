@@ -1,0 +1,18 @@
+<h2 id="use-the-gameplay-harness">Use the gameplay harness</h2>
+<p>From a generated Windows game project, run the included headless harness. The template exercises fixed updates and checks canvas snapshots. It is a starting point for your own gameplay assertions.</p>
+<pre data-language="PowerShell"><code>.\tests\run_gameplay_harness.bat</code></pre>
+<p>Use a real window for GPU output, controls, focus, and other behavior that depends on the platform.</p>
+
+<h2 id="headless-tests">Run the headless SDK suite</h2>
+<p>From the Zenith repository root, run the default Windows SDK suite. It rebuilds the compiler, generates Zenith fixtures, and checks runtime behavior such as scene timing, input state, asset decoding, controllers, and async safety.</p>
+<pre data-language="PowerShell"><code>python scripts/verify_sdk.py</code></pre>
+<p>Read <code>build/sdk_checks/report.json</code> for per-check status and the source fingerprint. Logs are in the same directory. A report from an earlier source snapshot only covers those inputs.</p>
+
+<h2 id="native-tests">Run native window and GPU checks</h2>
+<pre data-language="PowerShell"><code>python scripts/verify_sdk.py --native
+.\examples\game_sdk\run_textured_scene_3d.bat --check
+.\examples\game_sdk\run_textured_scene_3d.bat --check-input</code></pre>
+<p>The verifier adds window lifecycle, raw mouse, and GPU checks. Keep each input test window focused when requested. The launcher flags run the focused render and scene input checks. For a playthrough, run <a href="examples.html#motor-hall">Motor Hall</a> and try moving, pausing, minimizing, and regaining capture after switching away.</p>
+
+<h2 id="inspect-and-profile">Inspect and profile the runtime</h2>
+<p>Use scene debug flags to show stats and transform or collider overlays. For C++ integration, <a href="sdk-index.html#zenith-profiler"><code>ProfileScope</code></a> measures named sections. The profiler supports concurrent callers. Synchronize workers before resetting when you need a clean capture boundary.</p>

@@ -3,7 +3,9 @@
 
 #include "zenith_physics.h"
 #include "zenith_resource.h"
+#include "zenith_animation3d.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <stdexcept>
@@ -156,6 +158,7 @@ struct AudioSource2DComponent {
 };
 
 struct MeshRenderer3D {
+    std::string texturePath;
     std::shared_ptr<resource::MeshAsset> mesh;
     resource::AssetHandle meshHandle;
     std::shared_ptr<resource::ShaderAsset> shader;
@@ -164,6 +167,8 @@ struct MeshRenderer3D {
     resource::AssetHandle materialHandle;
     bool visible = true;
     bool castShadows = true;
+    std::string tint = "white";
+    std::optional<animation3d::Animator> animator;
 };
 
 struct Character3DComponent {
@@ -239,6 +244,12 @@ struct Camera3DComponent {
     bool primary = false;
     physics::Vec2 viewportOrigin;
     physics::Vec2 viewportSize = physics::Vec2(1.0f, 1.0f);
+};
+
+struct CameraPose3D {
+    physics::Vec3 position;
+    physics::Vec3 forward{0.0f, 0.0f, -1.0f};
+    physics::Vec3 up{0.0f, 1.0f, 0.0f};
 };
 
 struct AudioListener3DComponent {
@@ -916,6 +927,41 @@ public:
         return std::nullopt;
     }
 
+    std::optional<CameraPose3D> cameraPose3D(EntityId entity) const {
+        if (!getCamera3D(entity)) return std::nullopt;
+        CameraPose3D pose;
+        size_t visited = 0;
+        for (EntityId current = entity; isAlive(current); current = parentOf(current)) {
+            if (++visited > entityCount()) return std::nullopt;
+            const auto* transform = getTransform3D(current);
+            if (!transform) continue;
+
+            const auto& rotation = transform->rotation;
+            const float sx = std::sin(rotation.x), cx = std::cos(rotation.x);
+            const float sy = std::sin(rotation.y), cy = std::cos(rotation.y);
+            const float sz = std::sin(rotation.z), cz = std::cos(rotation.z);
+            auto localToParent = [&](physics::Vec3 value) {
+                value = {value.x * transform->scale.x, value.y * transform->scale.y, value.z * transform->scale.z};
+                value = {value.x, value.y * cx - value.z * sx, value.y * sx + value.z * cx};
+                value = {value.x * cy + value.z * sy, value.y, -value.x * sy + value.z * cy};
+                return physics::Vec3{value.x * cz - value.y * sz, value.x * sz + value.y * cz, value.z};
+            };
+            pose.position = localToParent(pose.position) + transform->position;
+            pose.forward = localToParent(pose.forward);
+            pose.up = localToParent(pose.up);
+        }
+
+        const float forwardLength = std::hypot(pose.forward.x, pose.forward.y, pose.forward.z);
+        const float upLength = std::hypot(pose.up.x, pose.up.y, pose.up.z);
+        if (!std::isfinite(pose.position.x) || !std::isfinite(pose.position.y) || !std::isfinite(pose.position.z) ||
+            !std::isfinite(forwardLength) || !std::isfinite(upLength) || forwardLength == 0.0f || upLength == 0.0f) {
+            return std::nullopt;
+        }
+        pose.forward = pose.forward / forwardLength;
+        pose.up = pose.up / upLength;
+        return pose;
+    }
+
     std::optional<EntityId> primaryAudioListener3D() const {
         for (size_t i = 0; i < audioListeners3D.size(); ++i) {
             const AudioListener3DComponent& listener = audioListeners3D.componentAt(i);
@@ -1048,6 +1094,11 @@ public:
     template <typename Fn>
     void forEachCharacter3D(Fn&& fn) {
         forEachComponent(characters3D, std::forward<Fn>(fn));
+    }
+
+    template <typename Fn>
+    void forEachMesh3D(Fn&& fn) {
+        forEachComponent(meshRenderers3D, std::forward<Fn>(fn));
     }
 
     template <typename Fn>

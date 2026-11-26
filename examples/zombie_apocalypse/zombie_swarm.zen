@@ -1,21 +1,52 @@
 import std.io;
-import std.math;
 
-// -------------------------------------------------------------
-// Zombie Apocalypse - Swarm AI & Barricade Destruction
-// -------------------------------------------------------------
+// -----------------------------------------------------------------------------
+// Call of Duty: Zombies — Swarm AI & Horde Progression (Zenith Language)
+// -----------------------------------------------------------------------------
 
 class ZombieSwarmAI() {
-    int hordeCount = 75;
-    float barricadeHealth = 200.0f;
+    Int currentRound = 1;
+    Int activeZombies = 8;
+    Int zombiesKilledInRound = 0;
+    Float barricadeHealth = 200.0;
+    Bool isDogRound = false;
 
-    Void advanceSwarm(float dt) {
-        println(concat("[Zombie Horde AI] Swarm of ", concat(toString(hordeCount), " Walker & Runner Zombies charging barricade!")));
+    Void advanceSwarm(Float dt) {
+        if (isDogRound) {
+            println("[Hellhound Swarm] Fast flame-eyed zombie dogs charging player!");
+        } else {
+            println("[Zombie Horde AI] Walking and sprinting zombie horde advancing through bunker!");
+        }
     }
 
-    Void attackBarricade(float damage) {
+    Void attackBarricade(Float damage) {
         barricadeHealth = barricadeHealth - damage;
-        if (barricadeHealth < 0.0f) barricadeHealth = 0.0f;
-        println(concat("[Barricade Physics] Barricade under attack! Health: ", toString(barricadeHealth)));
+        if (barricadeHealth < 0.0) {
+            barricadeHealth = 0.0;
+        }
+        println("[Barricade Physics] Barricade window attacked! Planks health remaining: ");
+        println(barricadeHealth);
+    }
+
+    Void repairBarricade(Float amount) {
+        barricadeHealth = barricadeHealth + amount;
+        if (barricadeHealth > 200.0) {
+            barricadeHealth = 200.0;
+        }
+        println("[Barricade System] Wooden planks hammered into window frame. Health restored to: ");
+        println(barricadeHealth);
+    }
+
+    Void nextRound() {
+        currentRound = currentRound + 1;
+        if (currentRound == 5) {
+            isDogRound = true;
+            activeZombies = 16;
+            println("[SPECIAL ROUND] FETCH ME THEIR SOULS! Hellhound dog round initiated!");
+        } else {
+            isDogRound = false;
+            activeZombies = 8 + currentRound * 4;
+            println("[ROUND START] Round transition gong sounded! Next wave incoming.");
+        }
     }
 }

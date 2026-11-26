@@ -23,8 +23,6 @@ This document covers all auxiliary Zenith language packages, Python developer to
   - Standalone DAP protocol server stub for IDE debugger integration.
 - **VSIX Packaging Script** ([scripts/package_vsix.py](file:///c:/Jay/_Plugin/zenith_lang/scripts/package_vsix.py)):
   - Automates building and packaging the VS Code `.vsix` extension file.
-- **Bridge & Dart Conversion Helpers** ([scripts/build_bridge.py](file:///c:/Jay/_Plugin/zenith_lang/scripts/scripts/build_bridge.py), [scripts/convert_dart.py](file:///c:/Jay/_Plugin/zenith_lang/scripts/convert_dart.py)):
-  - FFI bridge code generators and legacy Dart conversion utilities.
 
 ---
 
@@ -58,7 +56,7 @@ This document covers all auxiliary Zenith language packages, Python developer to
 | :--- | :--- | :--- |
 | **Package Library** | [package/](file:///c:/Jay/_Plugin/zenith_lang/package/) | `collections.zen`, `math.zen`, `network.zen`, `crypto.zen`, `datetime.zen`, `validation.zen` |
 | **CLI & Tools** | [tools/](file:///c:/Jay/_Plugin/zenith_lang/tools/) | `zenith_cli.py`, `dap-server/`, `README_CLI.md` |
-| **Scripts** | [scripts/](file:///c:/Jay/_Plugin/zenith_lang/scripts/) | `package_vsix.py`, `build_bridge.py`, `convert_dart.py` |
+| **Scripts** | [scripts/](file:///c:/Jay/_Plugin/zenith_lang/scripts/) | `package_vsix.py`, `dev_watch.py` |
 | **Test Suites** | [tests/](file:///c:/Jay/_Plugin/zenith_lang/tests/) | `code_first_sdk_test.cpp`, `run_tests.py`, `cpp_interop_test.cpp` |
 | **Build Scripts** | [Makefile](file:///c:/Jay/_Plugin/zenith_lang/Makefile), [build.bat](file:///c:/Jay/_Plugin/zenith_lang/build.bat) | `build_android.bat`, `build_ios.sh`, `configure` |
 | **Editor Extensions** | [editors/vscode/](file:///c:/Jay/_Plugin/zenith_lang/editors/vscode/) | VS Code syntax grammar & VSIX manifest |

@@ -9,6 +9,12 @@
 #include <memory>
 #include <unordered_map>
 #include <iostream>
+#include <queue>
+
+#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
+#include <emmintrin.h>
+#define ZENITH_HAS_SIMD 1
+#endif
 
 namespace zenith {
 namespace physics {
@@ -77,10 +83,7 @@ struct Vec3 {
         );
     }
     static float distance(const Vec3& a, const Vec3& b) { return (a - b).length(); }
-#if defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64)
-#include <emmintrin.h>
-#define ZENITH_HAS_SIMD 1
-#endif
+};
 
 struct alignas(16) Vec4 {
     union {
@@ -1580,6 +1583,10 @@ public:
 };
 
 } // namespace physics
+using physics::Vec2;
+using physics::Vec3;
+using physics::Vec4;
+using physics::Mat4;
 } // namespace zenith
 
 #endif // ZENITH_PHYSICS_H

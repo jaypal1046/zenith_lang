@@ -137,7 +137,7 @@ static std::vector<std::string> getGenericParams(const std::string& type) {
     
     for (size_t i = start; i < type.length(); i++) {
         char c = type[i];
-        if (c == '<') depth++;
+        if (c == '<') {depth++;current += c;}
         else if (c == '>') {
             if (depth == 0) {
                 if (!current.empty()) {
@@ -147,7 +147,7 @@ static std::vector<std::string> getGenericParams(const std::string& type) {
                 }
                 break;
             }
-            depth--;
+            depth--;current += c;
         }
         else if (c == ',' && depth == 0) {
             if (!current.empty()) {
@@ -476,6 +476,15 @@ static const BuiltinMethodSignature* lookupBuiltinSceneMethod(const std::string&
         {"selectNextInspectorEntity", {"Bool", {}}},
         {"selectPreviousInspectorEntity", {"Bool", {}}},
         {"registerPrefabCallback", {"Void", {"String", "String"}}},
+        {"startAsyncTask", {"Int", {"Function<String,String>", "String", "String", "String", "Int"}}},
+        {"awaitFuture", {"Int", {"Future<String>", "String", "String", "Int"}}},
+        {"cancelAsyncTask", {"Bool", {"Int"}}},
+        {"readFileAsync", {"Int", {"String", "String", "String", "Int", "Int"}}},
+        {"loadMeshAsync", {"Int", {"String", "String", "String", "Int", "Int"}}},
+        {"preloadTexture3DAsync", {"Int", {"String", "String", "String", "Int", "Int"}}},
+        {"setTexture3DMemoryBudget", {"Bool", {"Int"}}},
+        {"texture3DMemoryUsage", {"Int", {}}},
+        {"texture3DMemoryBudget", {"Int", {}}},
         {"hasPrefab", {"Bool", {"String"}}},
         {"instantiatePrefab", {"EntityId", {"String", "String"}}},
         {"instantiateArchetype", {"EntityId", {"EntityId", "String"}}},
@@ -622,6 +631,10 @@ static const BuiltinMethodSignature* lookupBuiltinSceneMethod(const std::string&
         {"playAudio", {"Bool", {"EntityId"}}},
         {"stopAudio", {"Bool", {"EntityId"}}},
         {"spawnCamera3D", {"EntityId", {"String", "Float", "Float", "Float", "Float", "Bool"}}},
+        {"lookCamera3D", {"Bool", {"EntityId", "Float", "Float", "Float", "Bool"}}},
+        {"loadAimSettings3D", {"AimSettings3D", {"String"}}},
+        {"saveAimSettings3D", {"Bool", {"String", "Int", "Bool"}}},
+        {"moveCamera3DLocal", {"Bool", {"EntityId", "Float", "Float", "Float"}}},
         {"setEntityPosition3D", {"Void", {"EntityId", "Float", "Float", "Float"}}},
         {"moveEntity3D", {"Void", {"EntityId", "Float", "Float", "Float"}}},
         {"entityPositionZ", {"Float", {"EntityId"}}},
@@ -656,11 +669,16 @@ static const BuiltinMethodSignature* lookupBuiltinSceneMethod(const std::string&
         {"attachBoxCollider3D", {"Void", {"EntityId", "Float", "Float", "Float", "Bool"}}},
         {"attachSphereCollider3D", {"Void", {"EntityId", "Float", "Bool"}}},
         {"setCharacterMove3D", {"Void", {"EntityId", "Float", "Float", "Float"}}},
+        {"setCharacterMoveRelative3D", {"Void", {"EntityId", "Float", "Float", "Float"}}},
         {"jumpCharacter3D", {"Void", {"EntityId"}}},
         {"overlaps3D", {"Bool", {"EntityId", "EntityId"}}},
         {"containsPoint3D", {"Bool", {"EntityId", "Float", "Float", "Float"}}},
         {"raycast3D", {"RaycastHit3DResult", {"Float", "Float", "Float", "Float", "Float", "Float", "Float"}}},
         {"raycast3DMask", {"RaycastHit3DResult", {"Float", "Float", "Float", "Float", "Float", "Float", "Float", "Int"}}},
+        {"raycastCamera3D", {"RaycastHit3DResult", {"EntityId", "Float", "Int"}}},
+        {"bindAnimation3D", {"Bool", {"EntityId", "String"}}},
+        {"playAnimation3D", {"Bool", {"EntityId", "String", "Bool", "Float"}}},
+        {"animationPlaying3D", {"Bool", {"EntityId"}}},
         {"followPrimaryCamera2D", {"Bool", {"EntityId", "Float", "Float", "Float"}}},
         {"followPrimaryCamera3D", {"Bool", {"EntityId", "Float", "Float", "Float", "Float"}}}
     };
@@ -678,6 +696,7 @@ static const std::string* lookupBuiltinScenePropertyType(const std::string& prop
         {"maxFixedStepsPerFrame", "Int"},
         {"autoSimulatePhysics", "Bool"},
         {"autoRenderWorld2D", "Bool"},
+        {"autoRenderWorld3D", "Bool"},
         {"drawEntityNames", "Bool"},
         {"debugDrawGrid2D", "Bool"},
         {"debugDrawColliders2D", "Bool"},
@@ -955,6 +974,8 @@ static const std::string* lookupBuiltinComponentViewPropertyType(const std::stri
             {"enabled", "Bool"}
         }},
         {"Mesh3DView", {
+            {"texturePath", "String"},
+            {"tint", "String"},
             {"meshPath", "String"},
             {"shaderPath", "String"},
             {"materialPath", "String"},
@@ -1032,6 +1053,7 @@ static const std::string* lookupBuiltinComponentViewPropertyType(const std::stri
             {"normalX", "Float"},
             {"normalY", "Float"}
         }},
+        {"AimSettings3D", {{"sensitivityPercent", "Int"}, {"invertY", "Bool"}}},
         {"RaycastHit3DResult", {
             {"hit", "Bool"},
             {"entity", "EntityId"},
@@ -1063,6 +1085,7 @@ static void defineBuiltinSceneMembers(SymbolTable* scope) {
         {"maxFixedStepsPerFrame", "Int"},
         {"autoSimulatePhysics", "Bool"},
         {"autoRenderWorld2D", "Bool"},
+        {"autoRenderWorld3D", "Bool"},
         {"drawEntityNames", "Bool"},
         {"debugDrawGrid2D", "Bool"},
         {"debugDrawColliders2D", "Bool"},
@@ -1110,6 +1133,15 @@ static void defineBuiltinSceneMethods(SymbolTable* scope) {
         {"selectNextInspectorEntity", {"Bool", {}}},
         {"selectPreviousInspectorEntity", {"Bool", {}}},
         {"registerPrefabCallback", {"Void", {"String", "String"}}},
+        {"startAsyncTask", {"Int", {"Function<String,String>", "String", "String", "String", "Int"}}},
+        {"awaitFuture", {"Int", {"Future<String>", "String", "String", "Int"}}},
+        {"cancelAsyncTask", {"Bool", {"Int"}}},
+        {"readFileAsync", {"Int", {"String", "String", "String", "Int", "Int"}}},
+        {"loadMeshAsync", {"Int", {"String", "String", "String", "Int", "Int"}}},
+        {"preloadTexture3DAsync", {"Int", {"String", "String", "String", "Int", "Int"}}},
+        {"setTexture3DMemoryBudget", {"Bool", {"Int"}}},
+        {"texture3DMemoryUsage", {"Int", {}}},
+        {"texture3DMemoryBudget", {"Int", {}}},
         {"hasPrefab", {"Bool", {"String"}}},
         {"instantiatePrefab", {"EntityId", {"String", "String"}}},
         {"instantiateArchetype", {"EntityId", {"EntityId", "String"}}},
@@ -1256,6 +1288,10 @@ static void defineBuiltinSceneMethods(SymbolTable* scope) {
         {"playAudio", {"Bool", {"EntityId"}}},
         {"stopAudio", {"Bool", {"EntityId"}}},
         {"spawnCamera3D", {"EntityId", {"String", "Float", "Float", "Float", "Float", "Bool"}}},
+        {"lookCamera3D", {"Bool", {"EntityId", "Float", "Float", "Float", "Bool"}}},
+        {"loadAimSettings3D", {"AimSettings3D", {"String"}}},
+        {"saveAimSettings3D", {"Bool", {"String", "Int", "Bool"}}},
+        {"moveCamera3DLocal", {"Bool", {"EntityId", "Float", "Float", "Float"}}},
         {"setEntityPosition3D", {"Void", {"EntityId", "Float", "Float", "Float"}}},
         {"moveEntity3D", {"Void", {"EntityId", "Float", "Float", "Float"}}},
         {"entityPositionZ", {"Float", {"EntityId"}}},
@@ -1290,11 +1326,16 @@ static void defineBuiltinSceneMethods(SymbolTable* scope) {
         {"attachBoxCollider3D", {"Void", {"EntityId", "Float", "Float", "Float", "Bool"}}},
         {"attachSphereCollider3D", {"Void", {"EntityId", "Float", "Bool"}}},
         {"setCharacterMove3D", {"Void", {"EntityId", "Float", "Float", "Float"}}},
+        {"setCharacterMoveRelative3D", {"Void", {"EntityId", "Float", "Float", "Float"}}},
         {"jumpCharacter3D", {"Void", {"EntityId"}}},
         {"overlaps3D", {"Bool", {"EntityId", "EntityId"}}},
         {"containsPoint3D", {"Bool", {"EntityId", "Float", "Float", "Float"}}},
         {"raycast3D", {"RaycastHit3DResult", {"Float", "Float", "Float", "Float", "Float", "Float", "Float"}}},
         {"raycast3DMask", {"RaycastHit3DResult", {"Float", "Float", "Float", "Float", "Float", "Float", "Float", "Int"}}},
+        {"raycastCamera3D", {"RaycastHit3DResult", {"EntityId", "Float", "Int"}}},
+        {"bindAnimation3D", {"Bool", {"EntityId", "String"}}},
+        {"playAnimation3D", {"Bool", {"EntityId", "String", "Bool", "Float"}}},
+        {"animationPlaying3D", {"Bool", {"EntityId"}}},
         {"followPrimaryCamera2D", {"Bool", {"EntityId", "Float", "Float", "Float"}}},
         {"followPrimaryCamera3D", {"Bool", {"EntityId", "Float", "Float", "Float", "Float"}}}
     };
@@ -1533,6 +1574,7 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
         if (inner_type.rfind("Future<", 0) == 0 && !inner_type.empty() && inner_type.back() == '>') {
             return inner_type.substr(7, inner_type.length() - 8);
         }
+        error("Type Error: await requires a Future, got '" + inner_type + "'", await_expr);
         return inner_type;
     }
     if (auto* num = dynamic_cast<NumberLiteralNode*>(expr)) {
@@ -2339,6 +2381,10 @@ bool SemanticAnalyzer::analyze(ProgramNode* program) {
 
             // Analyze methods
             for (const auto& method : class_decl->methods) {
+                if (method->is_async) {
+                    error("Async instance methods are not supported: worker lifetime can outlive the object. Use a standalone async function with copied inputs, or Scene.startAsyncTask with completion callbacks.", method.get());
+                    continue;
+                }
                 if (auto* agentic = dynamic_cast<AgenticFunctionNode*>(method.get())) {
                     analyzeAgenticFunction(agentic);
                 } else {

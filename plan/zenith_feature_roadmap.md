@@ -29,7 +29,6 @@ Verified-by-audit, treat as done unless you hit a bug:
 - [ ] 100+ gameplay mechanic headers (dialogue, inventory, pathfinding, behavior trees, crafting, quests, etc.)
 - [ ] 20 shader FX headers (bloom, CRT, glitch, hologram, etc.)
 - [ ] DAP server (`zenith_dap_server.py`) — run `test_dap_validation.py` and confirm breakpoints actually halt execution, not just respond to the protocol
-- [ ] `build_bridge.py` / `convert_dart.py` — confirm what these actually generate before relying on them for the Rust FFI bridge work below
 
 ---
 
@@ -148,7 +147,7 @@ Needed to ship to real stores/players, not needed for a working prototype.
 - [x] Binary serialization framework, schema-based data format
 
 **Stdlib / FFI**
-- [x] Rust FFI bridge — crypto/network/compression consolidated behind one cdylib (check `build_bridge.py` first)
+- [x] Rust FFI bridge — crypto/network/compression consolidated behind one cdylib (verify implementation and tests before relying on this)
 - [x] Unified cross-platform networking transport (currently WinHTTP-only in practice)
 - [x] SQLite / database bridge
 

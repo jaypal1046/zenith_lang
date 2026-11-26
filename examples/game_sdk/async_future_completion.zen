@@ -1,0 +1,38 @@
+import std.io;
+
+@library("builtin")
+foreign "C" { Void requestGameExit(); }
+
+async String prepare(value: String) {
+    return value + " complete";
+}
+
+class FutureSDKScene() implements Scene {
+    String result = "";
+    String error = "";
+    Int successes = 0;
+    Int failures = 0;
+    Int taskId = 0;
+
+    Void onLoad() {
+        autoSimulatePhysics = false;
+        autoRenderWorld2D = false;
+        taskId = awaitFuture(prepare("SDK future"), "onResult", "onError", -1);
+    }
+    Void onResult(value: String) {
+        result = value;
+        successes = successes + 1;
+        println(value);
+        requestGameExit();
+    }
+    Void onError(message: String) {
+        error = message;
+        failures = failures + 1;
+        requestGameExit();
+    }
+}
+
+Void main() {
+    FutureSDKScene scene = FutureSDKScene();
+    scene.run();
+}

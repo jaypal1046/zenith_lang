@@ -5,6 +5,7 @@
 #include <memory>
 #include <iostream>
 #include <typeindex>
+#include <utility>
 
 namespace zenith {
 
@@ -26,11 +27,11 @@ public:
 
     template <typename StateT, typename... Args>
     void changeState(Args&&... args) {
+        auto newState = std::make_shared<StateT>(std::forward<Args>(args)...);
         if (!m_stateStack.empty()) {
             m_stateStack.back()->onExit();
             m_stateStack.pop_back();
         }
-        auto newState = std::make_shared<StateT>(std::forward<Args>(args)...);
         m_stateStack.push_back(newState);
         newState->onEnter();
     }
@@ -51,12 +52,14 @@ public:
 
     void update(float dt) {
         if (!m_stateStack.empty()) {
-            m_stateStack.back()->onUpdate(dt);
+            auto state = m_stateStack.back();
+            state->onUpdate(dt);
         }
     }
 
     void render() {
-        for (const auto& state : m_stateStack) {
+        const auto states = m_stateStack;
+        for (const auto& state : states) {
             state->onRender();
         }
     }

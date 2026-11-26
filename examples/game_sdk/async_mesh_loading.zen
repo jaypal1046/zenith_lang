@@ -1,0 +1,43 @@
+import std.io;
+
+@library("builtin")
+foreign "C" {
+    Void requestGameExit();
+}
+
+class AsyncMeshSDKScene() implements Scene {
+    String loadedPath = "";
+    String error = "";
+    Int successes = 0;
+    Int failures = 0;
+    Int triangles = 0;
+    Bool loaded = false;
+
+    Void onLoad() {
+        autoSimulatePhysics = false;
+        autoRenderWorld2D = false;
+        Int id = loadMeshAsync("examples/assets/sdk/triangle.obj", "onLoaded", "onError", 1048576, 5000);
+    }
+
+    Void onLoaded(path: String) {
+        MeshHandleView mesh = loadMesh(path);
+        loadedPath = path;
+        loaded = mesh.loaded;
+        triangles = mesh.triangleCount;
+        successes = successes + 1;
+        println("Mesh ready");
+        requestGameExit();
+    }
+
+    Void onError(message: String) {
+        error = message;
+        failures = failures + 1;
+        println(message);
+        requestGameExit();
+    }
+}
+
+Void main() {
+    AsyncMeshSDKScene scene = AsyncMeshSDKScene();
+    scene.run();
+}

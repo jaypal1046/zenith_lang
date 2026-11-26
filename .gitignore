@@ -1,4 +1,3 @@
-```
 # ==============================================================================
 # Zenith Language Project - .gitignore
 # ==============================================================================
@@ -24,6 +23,7 @@ main_check.o
 semantic_check.o
 NUL.exe
 zenith.exe
+/motor_hall_aim.cfg
 
 # ------------------------------------------------------------------------------
 # 2. Build Directories & Packages (DO NOT UPLOAD)
@@ -109,3 +109,49 @@ venv/
 Thumbs.db
 desktop.ini
 .agents/*
+
+# Recreated by tests and compiler example commands
+/tests/sandbox/
+/tests/language_tests/*.cpp
+/tests/language_tests/*.html
+/tests/language_tests/*.wat
+/tests/ui_tests/*.cpp
+/tests/ui_tests/*.html
+/tests/ui_tests/*.wat
+/tests/ui_tests/test_widgets
+/examples/game_sdk/code_first_scene.cpp
+/examples/game_sdk/code_first_scene_3d.cpp
+/examples/game_sdk/gameplay_input.cpp
+/examples/game_sdk/playable_slice.cpp
+/examples/game_sdk/*
+!/examples/game_sdk/lantern/.html
+/cpp
+/examples/*
+
+# Keep the playable SDK scenes and their required assets with the launchers.
+!/examples/game_sdk/
+/examples/game_sdk/*
+!/examples/game_sdk/lantern/
+!/examples/game_sdk/interactive_scene_3d.zen
+!/examples/game_sdk/textured_scene_3d.zen
+!/examples/game_sdk/run_textured_scene_3d.bat
+!/examples/game_sdk/async_*.zen
+!/examples/assets/
+/examples/assets/*
+!/examples/assets/city_car/
+/examples/assets/city_car/*
+!/examples/assets/city_car/car.bmp
+!/examples/assets/city_character/
+/examples/assets/city_character/*
+!/examples/assets/city_character/README.md
+!/examples/assets/sdk/
+/examples/assets/sdk/*
+!/examples/assets/sdk/sample.txt
+!/examples/assets/sdk/room_box.obj
+!/examples/assets/sdk/attendant.obj
+!/examples/assets/sdk/attendant.zanim
+
+# OBJ models are source assets, not compiled object files.
+!/examples/assets/city_car/car.obj
+!/examples/assets/city_character/courier.obj
+!/examples/assets/sdk/triangle.obj

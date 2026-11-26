@@ -204,6 +204,7 @@ std::string CodeGenerator::mapType(TypeNode* type) {
     else if (base == "MaterialPropertyOptionView") base = "zenith::game::MaterialPropertyOptionView";
     else if (base == "Character3DView") base = "zenith::game::Character3DView";
     else if (base == "AudioSource3DView") base = "zenith::game::AudioSource3DView";
+    else if (base == "AimSettings3D") base = "zenith::game::AimSettings3D";
     else if (base == "RaycastHit3DResult") base = "zenith::game::RaycastHit3DResult";
     else if (base == "UI") base = "zenith::UIElement";
     else if (base == "List") base = "std::vector";
@@ -1032,6 +1033,7 @@ void CodeGenerator::generateFunction(FunctionNode* node) {
     // For main(): inject GC lifecycle management at top and Python FFI initialization if needed
     bool is_main = (node->function_name == "main");
     if (is_main) {
+        indent(); output << "zenith::stdlib::AsyncRuntimeScope _zenith_async_runtime;\n";
         // Initialize Python FFI bridge if Python foreign functions are used
         if (has_python_ffi) {
             indent(); output << "// --- Python FFI Bridge: Initialize runtime ---\n";
@@ -1055,7 +1057,7 @@ void CodeGenerator::generateFunction(FunctionNode* node) {
         indent();
         output << "auto _promise = std::make_shared<zenith::stdlib::Promise<" << cpp_ret_type << ">>();\n";
         indent();
-        output << "std::thread([_promise";
+        output << "zenith::stdlib::asyncWorkerGroup().launch([_promise";
         if (is_inside_class_method) {
             output << ", this";
         }
@@ -1092,7 +1094,7 @@ void CodeGenerator::generateFunction(FunctionNode* node) {
         indent(); output << "}\n";
         
         indent_level--;
-        indent(); output << "}).detach();\n";
+        indent(); output << "});\n";
         indent(); output << "return _promise->get_future();\n";
     }
     
@@ -1115,6 +1117,7 @@ void CodeGenerator::generateFunction(FunctionNode* node) {
         indent(); output << "    _ret_storage = _zenith_ret;\n";
         indent(); output << "    return const_cast<char*>(_ret_storage.c_str());\n";
     } else if (is_main) {
+        indent(); output << "zenith::stdlib::asyncWorkerGroup().shutdown();\n";
         // Finalize Python FFI bridge if Python foreign functions are used
         if (has_python_ffi) {
             indent(); output << "\n";
@@ -1698,6 +1701,19 @@ void CodeGenerator::generateClass(ClassDeclNode* node) {
         is_inside_class_method = false;
     }
 
+    if (is_scene_class) {
+        indent(); output << "bool acceptsAsyncCallback(const std::string& name) const override {\n";
+        indent_level++;
+        for (const auto& method : node->methods) {
+            if (!method->is_async && method->return_type->type_name == "Void" &&
+                method->parameters.size() == 1 && method->parameters[0]->type->type_name == "String") {
+                indent(); output << "if (name == \"" << method->function_name << "\") return true;\n";
+            }
+        }
+        indent(); output << "return false;\n";
+        indent_level--;
+        indent(); output << "}\n\n";
+    }
     // Generate triggerCallback dispatcher
     indent(); output << "void triggerCallback(std::string name, std::string val = \"\") {\n";
     indent_level++;

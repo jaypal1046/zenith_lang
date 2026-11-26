@@ -2,6 +2,7 @@
 #define ZENITH_COMMON_H
 
 #include <string>
+#include <cstdint>
 #include <vector>
 #include <unordered_map>
 #include <iostream>
@@ -1291,27 +1292,7 @@ public:
     }
 };
 
-class Profiler {
-public:
-    struct Sample { std::string name; float durationMs; };
-    std::vector<Sample> cpuSamples;
-    size_t allocatedMemoryBytes = 0;
-    int drawCallsCount = 0;
 
-    static Profiler& instance() {
-        static Profiler p;
-        return p;
-    }
-
-    void beginSample(const std::string& name) {}
-    void endSample(const std::string& name, float elapsedMs) {
-        cpuSamples.push_back({name, elapsedMs});
-    }
-
-    std::string printReport() const {
-        return "[Profiler] CPU Frame: OK, Memory: 42MB, Draw Calls: 12";
-    }
-};
 
 class PackageResolver {
 public:

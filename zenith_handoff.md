@@ -89,7 +89,6 @@ The primary binary (`zenith.exe`) operates as a unified developer toolchain: a c
 Contains all transpilation logic and toolchain implementation details.
 
 * 📄 [main.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/main.cpp): The compiler entry point. Processes CLI arguments, routes subcommands, manages file watchers, runs compilation server loops, and handles import resolution.
-* 📄 [runner.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/runner.cpp): Minimal bootstrap wrapper.
 * 📂 **`frontend/`**: Code parsing and syntax validation.
   * 📄 [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/lexer.cpp): Splits Zenith source code into structural tokens.
   * 📄 [parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/parser.cpp): Generates AST nodes using recursive-descent grammar rules.
@@ -141,8 +140,6 @@ Contains all transpilation logic and toolchain implementation details.
 
 ### 📂 Scripts & Automation (`scripts/`)
 * 📄 [package_vsix.py](file:///c:/Jay/_Plugin/zenith_lang/scripts/package_vsix.py): Compresses the VS Code extension folder into a deployable `.vsix` package.
-* 📄 [build_bridge.py](file:///c:/Jay/_Plugin/zenith_lang/scripts/build_bridge.py): Compiles the FFI C shared library wrappers.
-* 📄 [convert_dart.py](file:///c:/Jay/_Plugin/zenith_lang/scripts/convert_dart.py): Utility tool that converts Dart syntax details to corresponding Zenith code.
 
 ---
 

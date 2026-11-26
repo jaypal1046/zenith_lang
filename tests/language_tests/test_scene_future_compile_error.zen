@@ -1,0 +1,9 @@
+async Int prepareNumber() { return 7; }
+class InvalidFutureScene() implements Scene {
+    Void onLoad() {
+        Int id = awaitFuture(prepareNumber(), "onResult", "onError", -1);
+    }
+    Void onResult(value: String) {}
+    Void onError(message: String) {}
+}
+Void main() {}

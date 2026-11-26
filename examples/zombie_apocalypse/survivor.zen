@@ -1,37 +1,108 @@
 import std.io;
-import std.math;
 
-// -------------------------------------------------------------
-// Zombie Apocalypse - Survivor Player & Barricade System
-// -------------------------------------------------------------
+// -----------------------------------------------------------------------------
+// Call of Duty: Zombies — Survivor Player & Loadout System (Zenith Language)
+// -----------------------------------------------------------------------------
 
 class SurvivorPlayer() {
-    String name = "Jack Reaper";
-    float health = 100.0f;
-    int shotgunShells = 32;
-    int pipeBombs = 4;
-    int woodPlanks = 10;
+    String name = "Tank Dempsey";
+    Int health = 100;
+    Int maxHealth = 100;
+    Int points = 500;
+    Int totalKills = 0;
+    Int headshots = 0;
+    Int grenades = 2;
 
-    Void fireShotgun() {
-        if (shotgunShells > 0) {
-            shotgunShells = shotgunShells - 1;
-            println(concat("[Weapon System] ", concat(name, concat(" fired 12-Gauge Pump Shotgun! Blasted 4 Zombies! Shells remaining: ", toString(shotgunShells)))));
+    String currentWeapon = "M1911 Colt";
+    Int magAmmo = 8;
+    Int reserveAmmo = 64;
+    Int magCapacity = 8;
+    Int weaponDamage = 25;
+    Int headshotDamage = 100;
+
+    Bool hasJuggernog = false;
+    Bool hasSpeedCola = false;
+    Bool hasDoubleTap = false;
+    Bool hasStaminUp = false;
+
+    Void fireWeapon() {
+        if (magAmmo > 0) {
+            magAmmo = magAmmo - 1;
+            println("[Weapon Fire] Blasted zombie with M1911! Ammo remaining in mag: ");
+            println(magAmmo);
         } else {
-            println("[Weapon System] Shotgun empty! Reloading...");
+            println("[Weapon Dry] Magazine empty! Press R to reload.");
         }
     }
 
-    Void repairBarricade() {
-        if (woodPlanks >= 2) {
-            woodPlanks = woodPlanks - 2;
-            println(concat("[Barricade System] ", concat(name, " reinforced wooden barricade (+50 HP). Planks left: ", toString(woodPlanks))));
+    Void reload() {
+        if (reserveAmmo > 0) {
+            Int needed = magCapacity - magAmmo;
+            if (reserveAmmo >= needed) {
+                reserveAmmo = reserveAmmo - needed;
+                magAmmo = magCapacity;
+            } else {
+                magAmmo = magAmmo + reserveAmmo;
+                reserveAmmo = 0;
+            }
+            println("[Weapon Reload] Mag refilled. Current mag: ");
+            println(magAmmo);
+        } else {
+            println("[Weapon Out] No reserve ammo remaining!");
         }
     }
 
-    Void throwPipeBomb() {
-        if (pipeBombs > 0) {
-            pipeBombs = pipeBombs - 1;
-            println(concat("[Explosion Event] ", concat(name, concat(" threw Pipe Bomb! Detonated 15 Zombies in AoE Blast! Bombs left: ", toString(pipeBombs)))));
+    Void knifeMelee() {
+        totalKills = totalKills + 1;
+        points = points + 130;
+        println("[Melee Attack] Lethal combat knife slash! Zombie eliminated (+130 pts).");
+    }
+
+    Void throwGrenade() {
+        if (grenades > 0) {
+            grenades = grenades - 1;
+            totalKills = totalKills + 4;
+            points = points + 200;
+            println("[Explosive] Pipe Bomb detonated! AoE blast obliterated 4 zombies (+200 pts).");
+        } else {
+            println("[Explosive] No grenades remaining in inventory.");
+        }
+    }
+
+    Void buyWeapon(String weaponName, Int cost, Int damage, Int capacity, Int reserve) {
+        if (points >= cost) {
+            points = points - cost;
+            currentWeapon = weaponName;
+            weaponDamage = damage;
+            magCapacity = capacity;
+            magAmmo = capacity;
+            reserveAmmo = reserve;
+            println("[Wall Buy] Acquired new arsenal from wall chalk outline.");
+        } else {
+            println("[Wall Buy] Insufficient points to purchase weapon.");
+        }
+    }
+
+    Void drinkPerk(String perkName, Int cost) {
+        if (points >= cost) {
+            points = points - cost;
+            if (perkName == "Juggernog") {
+                hasJuggernog = true;
+                maxHealth = 250;
+                health = 250;
+            }
+            if (perkName == "SpeedCola") {
+                hasSpeedCola = true;
+            }
+            if (perkName == "DoubleTap") {
+                hasDoubleTap = true;
+            }
+            if (perkName == "StaminUp") {
+                hasStaminUp = true;
+            }
+            println("[Perk Machine] Drank Perk-a-Cola! Enhanced combat abilities active.");
+        } else {
+            println("[Perk Machine] Insufficient points for Perk-a-Cola vending machine.");
         }
     }
 }

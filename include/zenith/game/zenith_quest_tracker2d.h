@@ -8,7 +8,7 @@
 
 namespace zenith {
 
-struct QuestObjective {
+struct TrackedQuestObjective {
     std::string text;
     bool isCompleted;
 };
@@ -16,7 +16,7 @@ struct QuestObjective {
 class QuestTracker2D {
 private:
     std::string m_title;
-    std::vector<QuestObjective> m_objectives;
+    std::vector<TrackedQuestObjective> m_objectives;
 
 public:
     void setQuest(const std::string& title) {

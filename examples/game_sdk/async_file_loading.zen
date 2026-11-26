@@ -1,0 +1,39 @@
+import std.io;
+
+@library("builtin")
+foreign "C" {
+    Void requestGameExit();
+}
+
+class AsyncFileSDKScene() implements Scene {
+    String contents = "";
+    String error = "";
+    Int reads = 0;
+    Int failures = 0;
+    Int taskId = 0;
+
+    Void onLoad() {
+        autoSimulatePhysics = false;
+        autoRenderWorld2D = false;
+        taskId = readFileAsync("examples/assets/sdk/sample.txt", "onLoaded", "onError", 65536, 5000);
+    }
+
+    Void onLoaded(value: String) {
+        contents = value;
+        reads = reads + 1;
+        println("File loaded");
+        requestGameExit();
+    }
+
+    Void onError(message: String) {
+        error = message;
+        failures = failures + 1;
+        println(message);
+        requestGameExit();
+    }
+}
+
+Void main() {
+    AsyncFileSDKScene scene = AsyncFileSDKScene();
+    scene.run();
+}

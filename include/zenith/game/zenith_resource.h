@@ -2,6 +2,7 @@
 #define ZENITH_RESOURCE_H
 
 #include "../common/zenith_common.h"
+#include "zenith_mesh_data.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -11,11 +12,14 @@
 #include <memory>
 #include <sstream>
 #include <string>
+#include <stdexcept>
+#include <limits>
 #include <system_error>
 #include <unordered_map>
 #include <vector>
 
 namespace zenith {
+namespace game {class Scene;}
 namespace resource {
 
 enum class AssetType {
@@ -68,6 +72,7 @@ public:
 
 class MeshAsset {
 public:
+    MeshData geometry;
     std::string path;
     int vertexCount = 0;
     int triangleCount = 0;
@@ -644,8 +649,7 @@ inline std::string normalizeAssetPath(const std::string& path) {
     if (path.empty()) {
         return "";
     }
-    std::filesystem::path normalized = std::filesystem::path(path).lexically_normal();
-    return normalized.generic_string();
+    return std::filesystem::u8path(path).lexically_normal().generic_u8string();
 }
 
 inline std::string assetTypeName(AssetType type) {
@@ -750,7 +754,7 @@ inline size_t assetFileSizeBytes(const std::string& path) {
         return 0;
     }
     std::error_code error;
-    const std::filesystem::path filePath(path);
+    const auto filePath=std::filesystem::u8path(path);
     if (!std::filesystem::exists(filePath, error)) {
         return 0;
     }
@@ -766,7 +770,7 @@ inline uint64_t assetFileTimestamp(const std::string& path) {
         return 0;
     }
     std::error_code error;
-    const std::filesystem::path filePath(path);
+    const auto filePath=std::filesystem::u8path(path);
     if (!std::filesystem::exists(filePath, error)) {
         return 0;
     }
@@ -862,6 +866,38 @@ inline std::string escapeAssetJson(const std::string& value) {
 // Unified Code-First Resource Pipeline
 class ResourceManager {
 private:
+    friend class zenith::game::Scene;
+
+    std::shared_ptr<MeshAsset> storeMesh(std::shared_ptr<MeshAsset> mesh) {
+        meshes[mesh->path]=mesh;
+        copyHandle(meshHandles,mesh->path,AssetType::Mesh,true);
+        std::cout<<"[Resource] Loaded 3D Mesh: "<<mesh->path<<std::endl;
+        return mesh;
+    }
+
+    std::shared_ptr<MeshAsset> publishDecodedMesh(std::pair<std::shared_ptr<MeshAsset>,ImportedAssetMetadata> prepared) {
+        auto mesh=std::move(prepared.first);
+        const auto& path=mesh->path;
+        auto cached=meshes.find(path);
+        if(cached!=meshes.end()) {copyHandle(meshHandles,path,AssetType::Mesh,true);return cached->second;}
+        auto existing=importedMetadata.find(path);
+        if(existing!=importedMetadata.end() && existing->second.version!=prepared.second.version)
+            throw std::runtime_error("Mesh metadata changed while loading: "+path);
+        const auto bytes=mesh->geometry.vertices.size()*sizeof(MeshVertex);
+        if(!canFitBudget(AssetType::Mesh,path,bytes)) throw std::runtime_error("Mesh memory budget exceeded: "+path);
+        auto metadata=existing==importedMetadata.end() ? prepared.second : existing->second;
+        if(metadata.sourcePath==prepared.second.sourcePath) {
+            metadata.sourceBytes=prepared.second.sourceBytes;
+            metadata.sourceTimestamp=prepared.second.sourceTimestamp;
+        }
+        if(metadata.importedPath==prepared.second.importedPath) metadata.importedTimestamp=prepared.second.importedTimestamp;
+        metadata.type=AssetType::Mesh;metadata.estimatedMemoryBytes=bytes;metadata.dirty=false;
+        metadata.version=std::max(1,metadata.version);
+        mesh->vertexCount=static_cast<int>(mesh->geometry.vertices.size());
+        mesh->triangleCount=mesh->vertexCount/3;mesh->memoryBytes=bytes;mesh->version=metadata.version;
+        importedMetadata[path]=std::move(metadata);
+        return storeMesh(std::move(mesh));
+    }
     std::unordered_map<std::string, std::shared_ptr<TextureAsset>> textures;
     std::unordered_map<std::string, std::shared_ptr<AudioAsset>> audioClips;
     std::unordered_map<std::string, std::shared_ptr<MeshAsset>> meshes;
@@ -885,6 +921,8 @@ private:
         AssetType type) {
         auto it = handles.find(path);
         if (it == handles.end()) {
+            if(nextHandleId<=0 || nextHandleId==std::numeric_limits<int>::max())
+                throw std::overflow_error("Asset handle IDs exhausted");
             AssetHandle handle;
             handle.path = path;
             handle.type = type;
@@ -1352,14 +1390,26 @@ public:
         const std::string targetPath = metadata.importedPath.empty() ? normalizeAssetPath(assetPath) : metadata.importedPath;
         const AssetType type = metadata.type == AssetType::Unknown ? guessAssetTypeFromPath(targetPath) : metadata.type;
         const size_t sourceBytes = metadata.sourcePath.empty() ? assetFileSizeBytes(targetPath) : assetFileSizeBytes(metadata.sourcePath);
-        const size_t estimatedBytes = estimateAssetMemoryBytes(type, sourceBytes);
+        size_t estimatedBytes = estimateAssetMemoryBytes(type, sourceBytes);
+        MeshData reloadedGeometry;
+        const bool reloadObj = type == AssetType::Mesh && assetLowercase(std::filesystem::path(targetPath).extension().string()) == ".obj";
+        if (reloadObj) {
+            syncImportedCopy(metadata);
+            std::string error;
+            if (!loadObjMesh(targetPath, reloadedGeometry, error)) {
+                std::cerr << "[Resource] " << error << std::endl;
+                metadata.dirty = true;
+                return false;
+            }
+            estimatedBytes = reloadedGeometry.vertices.size() * sizeof(MeshVertex);
+        }
         if (!canFitBudget(type, targetPath, estimatedBytes)) {
             warnBudgetExceeded(type, targetPath, estimatedBytes);
             metadata.dirty = true;
             return false;
         }
 
-        syncImportedCopy(metadata);
+        if (!reloadObj) syncImportedCopy(metadata);
         metadata.type = type;
         metadata.sourceBytes = sourceBytes;
         metadata.estimatedMemoryBytes = estimatedBytes;
@@ -1383,6 +1433,11 @@ public:
         } else if (type == AssetType::Mesh) {
             auto it = meshes.find(targetPath);
             if (it != meshes.end() && it->second) {
+                if (reloadObj) {
+                    it->second->geometry = std::move(reloadedGeometry);
+                    it->second->vertexCount = static_cast<int>(it->second->geometry.vertices.size());
+                    it->second->triangleCount = it->second->vertexCount / 3;
+                }
                 it->second->memoryBytes = estimatedBytes;
                 it->second->version = metadata.version;
             }
@@ -1682,7 +1737,19 @@ public:
             return it->second;
         }
         ImportedAssetMetadata& metadata = ensureMetadataRecord(normalizedPath, AssetType::Mesh);
-        const size_t memoryBytes = metadata.estimatedMemoryBytes > 0
+        auto mesh = std::make_shared<MeshAsset>(normalizedPath);
+        const bool isObj = assetLowercase(std::filesystem::path(normalizedPath).extension().string()) == ".obj";
+        if (isObj) {
+            std::string error;
+            if (!loadObjMesh(normalizedPath, mesh->geometry, error)) {
+                std::cerr << "[Resource] " << error << std::endl;
+                copyHandle(meshHandles, normalizedPath, AssetType::Mesh, false);
+                return nullptr;
+            }
+            mesh->vertexCount = static_cast<int>(mesh->geometry.vertices.size());
+            mesh->triangleCount = mesh->vertexCount / 3;
+        }
+        const size_t memoryBytes = isObj ? mesh->geometry.vertices.size() * sizeof(MeshVertex) : metadata.estimatedMemoryBytes > 0
             ? metadata.estimatedMemoryBytes
             : estimateAssetMemoryBytes(AssetType::Mesh, metadata.sourceBytes);
         if (!canFitBudget(AssetType::Mesh, normalizedPath, memoryBytes)) {
@@ -1690,14 +1757,10 @@ public:
             copyHandle(meshHandles, normalizedPath, AssetType::Mesh, false);
             return nullptr;
         }
-        auto mesh = std::make_shared<MeshAsset>(normalizedPath);
         mesh->memoryBytes = memoryBytes;
         mesh->version = std::max(1, metadata.version);
-        meshes[normalizedPath] = mesh;
-        copyHandle(meshHandles, normalizedPath, AssetType::Mesh, true);
         refreshMetadataAfterLoad(normalizedPath, AssetType::Mesh, memoryBytes);
-        std::cout << "[Resource] Loaded 3D Mesh: " << normalizedPath << std::endl;
-        return mesh;
+        return storeMesh(std::move(mesh));
     }
 
     std::shared_ptr<MeshAsset> loadMesh(const AssetHandle& handle) {
@@ -1850,7 +1913,6 @@ public:
         shaderHandles.clear();
         materialHandles.clear();
         handlesById.clear();
-        nextHandleId = 1;
     }
 
     void clearAssetDatabase() {

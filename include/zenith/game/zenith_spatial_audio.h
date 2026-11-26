@@ -43,9 +43,9 @@ public:
 
         // Calculate ITD/ILD azimuth angle relative to listener head
         Vec3 dirNorm = dir.normalized();
-        Vec3 rightVector = listenerForward.cross(listenerUp).normalized();
+        Vec3 rightVector = Vec3::cross(listenerForward,listenerUp).normalized();
 
-        float azimuthCos = dirNorm.dot(rightVector); // +1 = right ear, -1 = left ear
+        float azimuthCos = Vec3::dot(dirNorm,rightVector); // +1 = right ear, -1 = left ear
         float angleRad = std::asin(std::clamp(azimuthCos, -1.0f, 1.0f));
 
         // Interaural Level Difference (ILD)

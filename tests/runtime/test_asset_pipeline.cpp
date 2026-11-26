@@ -114,5 +114,17 @@ int main() {
         return 1;
     }
 
+    const AssetHandle originalHandle = resources.loadTextureHandle(importedTexture);
+    const auto retainedTexture = resources.loadTexture(originalHandle);
+    resources.clearCache();
+    const AssetHandle replacementHandle = resources.loadTextureHandle(sourceTexture.generic_string());
+    const auto restoredTexture = resources.loadTexture(originalHandle);
+    if (!retainedTexture || !restoredTexture ||
+        originalHandle.id == replacementHandle.id ||
+        restoredTexture->path != retainedTexture->path) {
+        std::cerr << "stale_handle_aliased_after_cache_clear" << std::endl;
+        return 1;
+    }
+    std::cout << "stale_handle_identity_preserved=true" << std::endl;
     return 0;
 }

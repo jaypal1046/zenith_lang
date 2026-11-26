@@ -1,0 +1,9 @@
+class InvalidAsyncScene() implements Scene {
+    Void onLoad() {
+        Function<Int, Int> worker = (value) => { return value; };
+        Int id = startAsyncTask(worker, "input", "onResult", "onError", -1);
+    }
+    Void onResult(value: String) {}
+    Void onError(message: String) {}
+}
+Void main() {}

@@ -37,16 +37,7 @@ if %errorlevel% neq 0 (
 echo [OK] Zenith compiler built successfully: zenith.exe
 echo.
 
-echo Running Zenith Test Suite...
-py tests/run_tests.py
-if %errorlevel% neq 0 (
-    echo [WARNING] Test suite returned errors - but build is complete.
-)
-
-echo.
-echo [OK] Build complete!
-echo.
-echo To serve SecureVault on web:
-echo   zenith.exe serve securevault --port 8080 --target web
+echo Create a game project with zenith.exe create my_game
+echo Run the Windows SDK checks with py scripts/verify_sdk.py
 echo.
 endlocal

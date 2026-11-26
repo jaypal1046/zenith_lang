@@ -724,21 +724,16 @@ int runCreateProject(const std::string& project_name, const std::string& templat
     } else {
         std::cout << "   [OK] Found runtime library: " << src_header.string() << "\n";
         try {
-            fs::path target_header = project_path / "include" / "zenith_runtime.h";
-            if (fs::exists(target_header)) {
-                fs::remove(target_header);
-            }
-            fs::copy_file(src_header, target_header, fs::copy_options::overwrite_existing);
-            std::cout << "   [OK] Copied 'zenith_runtime.h' to include/\n";
-            
-            fs::path src_dir = src_header.parent_path() / "zenith";
-            fs::path target_dir = project_path / "include" / "zenith";
-            if (fs::exists(target_dir)) {
-                fs::remove_all(target_dir);
-            }
-            if (fs::exists(src_dir)) {
-                fs::copy(src_dir, target_dir, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
-                std::cout << "   [OK] Copied runtime platform subdirectories to include/zenith/\n";
+            const fs::path target_include = project_path / "include";
+            if (!fs::equivalent(src_header.parent_path(), target_include)) {
+                fs::copy_file(src_header, target_include / "zenith_runtime.h", fs::copy_options::overwrite_existing);
+                std::cout << "   [OK] Copied 'zenith_runtime.h' to include/\n";
+
+                const fs::path src_dir = src_header.parent_path() / "zenith";
+                if (fs::exists(src_dir)) {
+                    fs::copy(src_dir, target_include / "zenith", fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+                    std::cout << "   [OK] Copied runtime platform subdirectories to include/zenith/\n";
+                }
             }
         } catch (const std::exception& e) {
             std::cerr << "[WARNING] Could not copy runtime library/components: " << e.what() << "\n";
@@ -2172,6 +2167,7 @@ Void main() {
         if (desktop_bat.is_open()) {
             desktop_bat << R"raw(@echo off
 setlocal
+cd /d "%~dp0" || exit /b 1
 
 echo.
 echo   +==================================================+
@@ -2213,12 +2209,9 @@ echo   [OK]    Build complete: desktop/main_game.exe
 
 echo   [3/3]   Launching Zenith Game ...
 echo.
-.\main_game.exe
-
-echo.
-echo   [OK] Game exited successfully
-echo.
-endlocal
+cd /d "%~dp0.."
+desktop\main_game.exe
+exit /b %errorlevel%
 )raw";
             desktop_bat.close();
             std::cout << "   [OK] Created 'desktop/build.bat'\n";
@@ -2227,6 +2220,7 @@ endlocal
         std::ofstream desktop_sh(project_path / "desktop" / "build.sh");
         if (desktop_sh.is_open()) {
             desktop_sh << R"raw(#!/bin/bash
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")" || exit 1
 GREEN='\033[0;92m'; RED='\033[0;91m'; BOLD='\033[1m'; DIM='\033[2m'; RESET='\033[0m'
 
 echo ""
@@ -2273,7 +2267,8 @@ if [ $? -ne 0 ]; then echo -e "  ${RED}[ERROR]${RESET} Compilation failed." && e
 echo -e "  ${GREEN}[OK]${RESET}    Build complete: desktop/main_game"
 
 echo -e "  ${BOLD}[3/3]${RESET}   Launching Zenith Game ..."
-./main_game
+cd .. || exit 1
+exec ./desktop/main_game
 )raw";
             desktop_sh.close();
             std::cout << "   [OK] Created 'desktop/build.sh'\n";
@@ -2382,6 +2377,7 @@ int main() {
         if (harness_bat.is_open()) {
             harness_bat << R"raw(@echo off
 setlocal
+cd /d "%~dp0.." || exit /b 1
 
 echo.
 echo   +==================================================+
@@ -2389,14 +2385,14 @@ echo   ^|      Zenith  *  Gameplay Harness Runner          ^|
 echo   +==================================================+
 echo.
 
-g++ -O3 -std=c++17 gameplay_harness.cpp -I ../include -o gameplay_harness.exe -lwinhttp -lws2_32 -lopengl32 -lgdi32 -luser32
+g++ -O3 -std=c++17 tests/gameplay_harness.cpp -I include -o tests/gameplay_harness.exe -lwinhttp -lws2_32 -lopengl32 -lgdi32 -luser32
 if %errorlevel% neq 0 (
     echo   [ERROR] Harness build failed.
     exit /b %errorlevel%
 )
 
-.\gameplay_harness.exe
-endlocal
+tests\gameplay_harness.exe
+exit /b %errorlevel%
 )raw";
             harness_bat.close();
             std::cout << "   [OK] Created 'tests/run_gameplay_harness.bat'\n";
@@ -2405,17 +2401,18 @@ endlocal
         std::ofstream harness_sh(project_path / "tests" / "run_gameplay_harness.sh");
         if (harness_sh.is_open()) {
             harness_sh << R"raw(#!/bin/bash
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." || exit 1
 if [[ "$OSTYPE" == "darwin"* ]]; then
-    clang++ -O3 -std=c++17 gameplay_harness.cpp -I ../include -o gameplay_harness -lpthread -framework CoreFoundation
+    clang++ -O3 -std=c++17 tests/gameplay_harness.cpp -I include -o tests/gameplay_harness -lpthread -framework CoreFoundation
 else
-    g++ -O3 -std=c++17 gameplay_harness.cpp -I ../include -o gameplay_harness -lpthread
+    g++ -O3 -std=c++17 tests/gameplay_harness.cpp -I include -o tests/gameplay_harness -lpthread
 fi
 if [ $? -ne 0 ]; then
     echo "[ERROR] Harness build failed."
     exit 1
 fi
 
-./gameplay_harness
+exec ./tests/gameplay_harness
 )raw";
             harness_sh.close();
             std::cout << "   [OK] Created 'tests/run_gameplay_harness.sh'\n";
@@ -3111,11 +3108,12 @@ static int runAssetCommand(int argc, char* argv[]) {
 int main(int argc, char* argv[]) {
     if (argc >= 2 && std::string(argv[1]) == "create") {
         if (argc < 3) {
-            std::cerr << "Usage: zenith create <project_name|.> [--template=app|game|package]\n";
+            std::cerr << "Usage: zenith create <project_name|.> [--template=game|app|package]\n"
+                      << "Default template: game\n";
             return 1;
         }
         std::string project_name = argv[2];
-        std::string template_type = "app";
+        std::string template_type = "game";
         for (int i = 3; i < argc; ++i) {
             std::string arg = argv[i];
             if (arg == "--template=package" || arg == "package") {
@@ -4909,7 +4907,7 @@ a{color:#818cf8;text-decoration:none;} a:hover{text-decoration:underline;}
         std::cerr << "\033[1mUSAGE:\033[0m\n";
         std::cerr << "  zenith <file.zen> [-target cpp|web|wasm] [--profile debug|dev|release] [-o <output>]  Transpile a Zenith file\n\n";
         std::cerr << "\033[1mPROJECT:\033[0m\n";
-        std::cerr << "  zenith create <name|.> [--template=app|game|package]  Create a new Zenith project\n";
+        std::cerr << "  zenith create <name|.> [--template=game|app|package]  Create a project (default: game)\n";
         std::cerr << "  zenith run <desktop|web|wasm|android|ios>  Run the project\n";
         std::cerr << "  zenith format [-w] <file.zen>         Format a Zenith source file\n\n";
         std::cerr << "\033[1mDEV / GAME PREVIEW SERVER:\033[0m\n";

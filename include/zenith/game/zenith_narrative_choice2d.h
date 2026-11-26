@@ -8,18 +8,18 @@
 
 namespace zenith {
 
-struct DialogueChoice {
+struct NarrativeChoice {
     std::string text;
     int nextNodeId;
 };
 
 class NarrativeChoice2D {
 private:
-    std::vector<DialogueChoice> m_choices;
+    std::vector<NarrativeChoice> m_choices;
     int m_selectedIndex = 0;
 
 public:
-    void setChoices(const std::vector<DialogueChoice>& choices) {
+    void setChoices(const std::vector<NarrativeChoice>& choices) {
         m_choices = choices;
         m_selectedIndex = 0;
     }

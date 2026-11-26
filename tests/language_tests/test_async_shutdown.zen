@@ -1,0 +1,16 @@
+import std.io;
+
+async Void finishChild() {
+    let i = 0;
+    while (i < 100000) { i = i + 1; }
+    println("ASYNC_CHILD_DRAINED");
+}
+
+async Void finishParent() {
+    let child = finishChild();
+}
+
+Void main() {
+    let pending = finishParent();
+    println("MAIN_RETURNING");
+}

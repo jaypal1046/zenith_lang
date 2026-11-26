@@ -1,14 +1,17 @@
 #ifndef ZENITH_WINDOW_H
 #define ZENITH_WINDOW_H
+#include <algorithm>
 
 #include "../common/zenith_common.h"
 #include <string>
 #include <vector>
 #include <functional>
 #include <chrono>
+#include <cstdint>
 #include <iostream>
 #include <unordered_map>
 #include <cmath>
+#include <mutex>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -79,46 +82,74 @@ class Input {
 private:
     static inline std::unordered_map<int, bool> s_keysDown;
     static inline std::unordered_map<int, bool> s_keysPressed;
+    static inline std::unordered_map<int, bool> s_keysReleased;
+    static inline std::mutex s_mutex;
     static inline float s_mouseX = 0.0f;
     static inline float s_mouseY = 0.0f;
-    static inline bool s_mouseButtons[3] = {false, false, false};
+    static inline float s_mouseWheel = 0.0f;
+    static inline float s_mouseDeltaX = 0.0f, s_mouseDeltaY = 0.0f;
 
 public:
     static void updateKey(int key, bool pressed) {
-        if (!s_keysDown[key] && pressed) {
-            s_keysPressed[key] = true;
-        }
+        std::lock_guard<std::mutex> lock(s_mutex);
+        if(s_keysDown[key]==pressed) return;
+        if(pressed) s_keysPressed[key]=true;
+        else s_keysReleased[key]=true;
         s_keysDown[key] = pressed;
     }
 
     static void updateMousePosition(float x, float y) {
+        std::lock_guard<std::mutex> lock(s_mutex);
         s_mouseX = x;
         s_mouseY = y;
     }
 
     static void updateMouseButton(int button, bool pressed) {
         if (button >= 0 && button < 3) {
-            s_mouseButtons[button] = pressed;
+            constexpr int keys[]={1,2,4};updateKey(keys[button],pressed);
         }
     }
 
     static void endFrame() {
+        std::lock_guard<std::mutex> lock(s_mutex);
         s_keysPressed.clear();
+        s_keysReleased.clear();
+        s_mouseWheel = 0;
+        s_mouseDeltaX = s_mouseDeltaY = 0;
+    }
+
+    static void reset() {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_keysDown.clear();
+        s_keysPressed.clear();
+        s_keysReleased.clear();
+        s_mouseWheel = 0;
+        s_mouseDeltaX = s_mouseDeltaY = 0;
     }
 
     static bool isKeyDown(KeyCode key) {
+        std::lock_guard<std::mutex> lock(s_mutex);
         return s_keysDown[static_cast<int>(key)];
     }
 
     static bool isKeyPressed(KeyCode key) {
+        std::lock_guard<std::mutex> lock(s_mutex);
         return s_keysPressed[static_cast<int>(key)];
     }
 
-    static float getMouseX() { return s_mouseX; }
-    static float getMouseY() { return s_mouseY; }
+    static bool wasKeyReleased(KeyCode key) {std::lock_guard<std::mutex> lock(s_mutex);return s_keysReleased[static_cast<int>(key)];}
+    static float getAxis(KeyCode negative,KeyCode positive) {std::lock_guard<std::mutex> lock(s_mutex);return static_cast<float>(positive!=KeyCode::Unknown && s_keysDown[static_cast<int>(positive)])-static_cast<float>(negative!=KeyCode::Unknown && s_keysDown[static_cast<int>(negative)]);}
+    static float getMouseX() { std::lock_guard<std::mutex> lock(s_mutex);return s_mouseX; }
+    static float getMouseY() { std::lock_guard<std::mutex> lock(s_mutex);return s_mouseY; }
+    static void updateMouseWheel(float steps) { std::lock_guard<std::mutex> lock(s_mutex);s_mouseWheel += steps; }
+    static float getMouseWheel() { std::lock_guard<std::mutex> lock(s_mutex);return s_mouseWheel; }
+    static void updateMouseDelta(float x,float y) { std::lock_guard<std::mutex> lock(s_mutex);s_mouseDeltaX += x; s_mouseDeltaY += y; }
+    static float getMouseDeltaX() { std::lock_guard<std::mutex> lock(s_mutex);return s_mouseDeltaX; }
+    static float getMouseDeltaY() { std::lock_guard<std::mutex> lock(s_mutex);return s_mouseDeltaY; }
+    static void clearMouseDelta() { std::lock_guard<std::mutex> lock(s_mutex);s_mouseDeltaX=s_mouseDeltaY=0; }
     static bool isMouseButtonDown(MouseButton button) {
         int idx = static_cast<int>(button);
-        return (idx >= 0 && idx < 3) ? s_mouseButtons[idx] : false;
+        constexpr int keys[]={1,2,4};return idx>=0 && idx<3 && isKeyDown(static_cast<KeyCode>(keys[idx]));
     }
 };
 
@@ -242,13 +273,71 @@ class NativeWindow {
 private:
     WindowConfig m_config;
     bool m_shouldClose = false;
+    bool m_focusLost = false;
     double m_deltaTime = 0.0;
-    std::chrono::high_resolution_clock::time_point m_lastFrameTime;
+    std::chrono::steady_clock::time_point m_lastFrameTime;
     
 #ifdef _WIN32
     HWND m_hwnd = nullptr;
     HDC m_hdc = nullptr;
     HGLRC m_hglrc = nullptr;
+    bool m_mouseCaptured = false;
+    RECT m_mouseClip{};
+
+    bool mouseClipRect(RECT& rect) const {
+        if(!GetClientRect(m_hwnd,&rect)) return false;
+        POINT first{rect.left,rect.top},last{rect.right,rect.bottom};
+        if(!ClientToScreen(m_hwnd,&first) || !ClientToScreen(m_hwnd,&last)) return false;
+        // Cursor confinement uses physical pixels even for DPI-virtualized windows.
+        static const auto toPhysical=reinterpret_cast<BOOL (WINAPI*)(HWND,LPPOINT)>(
+            GetProcAddress(GetModuleHandleA("user32.dll"),"LogicalToPhysicalPointForPerMonitorDPI"));
+        if(!toPhysical) {SetLastError(ERROR_CALL_NOT_IMPLEMENTED);return false;}
+        if(!toPhysical(m_hwnd,&first) || !toPhysical(m_hwnd,&last)) return false;
+        // Fractional display scaling can round a clipped cursor onto the outside edge.
+        rect={first.x+1,first.y+1,last.x-1,last.y-1};
+        return true;
+    }
+
+    void interruptInput() {
+        m_focusLost = true;
+        captureMouse(false);
+        Input::reset();
+    }
+
+    bool ownsMouseClip() const {
+        RECT current{};
+        return GetClipCursor(&current) && EqualRect(&current, &m_mouseClip);
+    }
+
+    void releaseMouseClip() {
+        if (ownsMouseClip()) ClipCursor(nullptr);
+        m_mouseClip = {};
+    }
+
+    bool confineMouse() {
+        RECT rect{};
+        if (!mouseClipRect(rect)) return false;
+        if (rect.right <= rect.left || rect.bottom <= rect.top) {
+            SetLastError(ERROR_INVALID_PARAMETER);
+            return false;
+        }
+        static const auto getPhysicalCursor = reinterpret_cast<BOOL (WINAPI*)(LPPOINT)>(
+            GetProcAddress(GetModuleHandleA("user32.dll"), "GetPhysicalCursorPos"));
+        if (!getPhysicalCursor) {
+            SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+            return false;
+        }
+        POINT cursor{};
+        if (!getPhysicalCursor(&cursor)) return false;
+        // ClipCursor would pull an outside pointer into these bounds.
+        if (!PtInRect(&rect, cursor)) {
+            SetLastError(ERROR_NOT_READY);
+            return false;
+        }
+        if (!ClipCursor(&rect)) return false;
+        m_mouseClip = rect;
+        return true;
+    }
 #endif
 
 public:
@@ -256,23 +345,65 @@ public:
     ~NativeWindow() { shutdown(); }
 
     bool initialize(const WindowConfig& config = WindowConfig()) {
+        m_shouldClose=false;m_focusLost=false;
+        Input::reset();
         m_config = config;
-        m_lastFrameTime = std::chrono::high_resolution_clock::now();
+        m_lastFrameTime = std::chrono::steady_clock::now();
 
 #ifdef _WIN32
         HINSTANCE hInstance = GetModuleHandle(NULL);
         WNDCLASSA wc = {};
         wc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
         wc.lpfnWndProc = [](HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) -> LRESULT {
+            auto* window = reinterpret_cast<NativeWindow*>(GetWindowLongPtrA(hwnd,GWLP_USERDATA));
             switch (msg) {
+                case WM_CLOSE:
+                    if(window) {window->m_shouldClose=true;window->captureMouse(false);}
+                    return 0;
+                case WM_KILLFOCUS:
+                case WM_ENTERSIZEMOVE:
+                case WM_EXITSIZEMOVE:
+                    if (window) window->interruptInput();
+                    break;
+                case WM_SIZE:
+                    if(wParam==SIZE_MINIMIZED) {
+                        if (window) window->interruptInput();
+                        break;
+                    }
+                    [[fallthrough]];
+                case WM_MOVE:
+                    if (window && window->m_mouseCaptured &&
+                        (!window->hasFocus() || !window->ownsMouseClip() || !window->confineMouse())) {
+                        window->interruptInput();
+                    }
+                    break;
+                case WM_SETCURSOR:
+                    if(window && window->m_mouseCaptured && LOWORD(lParam)==HTCLIENT) {SetCursor(nullptr);return TRUE;}
+                    break;
+                case WM_INPUT: {
+                    if(window && window->m_mouseCaptured) {
+                        RAWINPUT raw{};UINT bytes=sizeof(raw);
+                        UINT result=GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam),RID_INPUT,&raw,&bytes,sizeof(RAWINPUTHEADER));
+                        if(result!=static_cast<UINT>(-1) && result>=sizeof(RAWINPUTHEADER)+sizeof(RAWMOUSE) && raw.header.dwType==RIM_TYPEMOUSE && !(raw.data.mouse.usFlags&MOUSE_MOVE_ABSOLUTE))
+                            Input::updateMouseDelta(static_cast<float>(raw.data.mouse.lLastX),static_cast<float>(raw.data.mouse.lLastY));
+                    }
+                    break;
+                }
                 case WM_KEYDOWN:
-                    Input::updateKey(static_cast<int>(wParam), true);
+                case WM_SYSKEYDOWN:
+                    if(msg==WM_SYSKEYDOWN && wParam==VK_F4) return DefWindowProcA(hwnd,msg,wParam,lParam);
+                    // A held key must not reappear through auto-repeat after a focus reset.
+                    if(!(lParam & (1LL<<30))) Input::updateKey(static_cast<int>(wParam), true);
                     break;
                 case WM_KEYUP:
+                case WM_SYSKEYUP:
                     Input::updateKey(static_cast<int>(wParam), false);
                     break;
                 case WM_MOUSEMOVE:
-                    Input::updateMousePosition(static_cast<float>(LOWORD(lParam)), static_cast<float>(HIWORD(lParam)));
+                    Input::updateMousePosition(static_cast<float>(static_cast<short>(LOWORD(lParam))),static_cast<float>(static_cast<short>(HIWORD(lParam))));
+                    break;
+                case WM_MOUSEWHEEL:
+                    Input::updateMouseWheel(static_cast<short>(HIWORD(wParam)) / 120.0f);
                     break;
                 case WM_LBUTTONDOWN:
                     Input::updateMouseButton(0, true);
@@ -286,8 +417,10 @@ public:
                 case WM_RBUTTONUP:
                     Input::updateMouseButton(1, false);
                     break;
+                case WM_MBUTTONDOWN: Input::updateMouseButton(2,true);break;
+                case WM_MBUTTONUP: Input::updateMouseButton(2,false);break;
                 case WM_DESTROY:
-                    PostQuitMessage(0);
+                    if(window) {window->m_shouldClose=true;window->captureMouse(false);}
                     return 0;
             }
             return DefWindowProcA(hwnd, msg, wParam, lParam);
@@ -310,6 +443,7 @@ public:
         );
 
         if (!m_hwnd) return false;
+        SetWindowLongPtrA(m_hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(this));
 
         m_hdc = GetDC(m_hwnd);
 
@@ -323,10 +457,17 @@ public:
         pfd.cStencilBits = 8;
 
         int format = ChoosePixelFormat(m_hdc, &pfd);
-        SetPixelFormat(m_hdc, format, &pfd);
+        if(!format || !SetPixelFormat(m_hdc,format,&pfd)) {shutdown();return false;}
 
         m_hglrc = wglCreateContext(m_hdc);
-        wglMakeCurrent(m_hdc, m_hglrc);
+        if(!m_hglrc || !wglMakeCurrent(m_hdc,m_hglrc)) {shutdown();return false;}
+
+        const auto swapAddress=wglGetProcAddress("wglSwapIntervalEXT");
+        const auto swapValue=reinterpret_cast<std::intptr_t>(swapAddress);
+        if(swapValue>3 || swapValue<-1) {
+            const auto setSwapInterval=reinterpret_cast<BOOL (WINAPI*)(int)>(swapAddress);
+            setSwapInterval(m_config.vsync ? 1 : 0);
+        }
 
         // Setup OpenGL 2D ortho state
         glViewport(0, 0, m_config.width, m_config.height);
@@ -349,12 +490,17 @@ public:
         while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) {
                 m_shouldClose = true;
+                break;
             }
             TranslateMessage(&msg);
             DispatchMessageA(&msg);
+            if(m_shouldClose) break;
+        }
+        if(m_mouseCaptured && !isMouseCaptured()) {
+            interruptInput();
         }
 #endif
-        auto now = std::chrono::high_resolution_clock::now();
+        auto now = std::chrono::steady_clock::now();
         m_deltaTime = std::chrono::duration<double>(now - m_lastFrameTime).count();
         m_lastFrameTime = now;
     }
@@ -372,8 +518,55 @@ public:
 #endif
     }
 
+    bool isMouseCaptured() const {
+#ifdef _WIN32
+        if(!m_mouseCaptured || !hasFocus()) return false;
+        RECT client{};
+        return mouseClipRect(client) && EqualRect(&client, &m_mouseClip) && ownsMouseClip();
+#else
+        return false;
+#endif
+    }
+
+    bool captureMouse(bool capture) {
+#ifdef _WIN32
+        if(!capture && !m_mouseCaptured) return true;
+        if (capture && m_mouseCaptured) {
+            if (isMouseCaptured()) return true;
+            interruptInput();
+            SetLastError(ERROR_NOT_READY);
+            return false;
+        }
+        if(capture) {
+            if(!m_hwnd) {SetLastError(ERROR_INVALID_WINDOW_HANDLE);return false;}
+            if(!hasFocus()) {SetLastError(ERROR_NOT_READY);return false;}
+            if (!confineMouse()) return false;
+            RAWINPUTDEVICE device{0x01,0x02,0,m_hwnd};
+            if(!RegisterRawInputDevices(&device,1,sizeof(device))) {
+                const DWORD error = GetLastError();
+                releaseMouseClip();
+                SetLastError(error);
+                return false;
+            }
+            m_mouseCaptured=true;SetCursor(nullptr);
+        } else {
+            m_mouseCaptured = false;
+            releaseMouseClip();
+            RAWINPUTDEVICE device{0x01,0x02,RIDEV_REMOVE,nullptr};
+            RegisterRawInputDevices(&device,1,sizeof(device));
+            SetCursor(LoadCursor(nullptr,IDC_ARROW));
+        }
+        Input::clearMouseDelta();
+        return true;
+#else
+        return !capture;
+#endif
+    }
+
     void shutdown() {
 #ifdef _WIN32
+        captureMouse(false);
+        Input::reset();
         if (m_hglrc) {
             wglMakeCurrent(NULL, NULL);
             wglDeleteContext(m_hglrc);
@@ -391,10 +584,43 @@ public:
     }
 
     bool shouldClose() const { return m_shouldClose; }
+    bool consumeFocusLoss() {bool lost=m_focusLost;m_focusLost=false;return lost;}
+    void requestClose() {m_shouldClose=true;captureMouse(false);}
     void setShouldClose(bool close) { m_shouldClose = close; }
     float getDeltaTime() const { return static_cast<float>(m_deltaTime); }
-    int getWidth() const { return m_config.width; }
-    int getHeight() const { return m_config.height; }
+    bool hasFocus() const {
+#ifdef _WIN32
+        return m_hwnd && GetForegroundWindow()==m_hwnd && !IsIconic(m_hwnd);
+#else
+        return false;
+#endif
+    }
+    bool isMinimized() const {
+#ifdef _WIN32
+        return m_hwnd && IsIconic(m_hwnd);
+#else
+        return false;
+#endif
+    }
+    int getWidth() const {
+#ifdef _WIN32
+        RECT rect{};if(m_hwnd && GetClientRect(m_hwnd,&rect)) return rect.right-rect.left;
+#endif
+        return m_config.width;
+    }
+    int getHeight() const {
+#ifdef _WIN32
+        RECT rect{};if(m_hwnd && GetClientRect(m_hwnd,&rect)) return rect.bottom-rect.top;
+#endif
+        return m_config.height;
+    }
+    HWND getHwnd() const {
+#ifdef _WIN32
+        return m_hwnd;
+#else
+        return nullptr;
+#endif
+    }
 };
 
 // Immediate mode 2D Renderer for Code-First Game Development

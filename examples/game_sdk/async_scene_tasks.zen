@@ -1,0 +1,42 @@
+import std.io;
+
+@library("builtin")
+foreign "C" {
+    Void requestGameExit();
+}
+
+class AsyncSDKScene() implements Scene {
+    String result = "";
+    String error = "";
+    Int successes = 0;
+    Int failures = 0;
+    Int taskId = 0;
+
+    Void onLoad() {
+        autoSimulatePhysics = false;
+        autoRenderWorld2D = false;
+        Function<String, String> worker = (value) => {
+            return value + " complete";
+        };
+        taskId = startAsyncTask(worker, "SDK task", "onResult", "onError", -1);
+    }
+
+    Void onResult(value: String) {
+        result = value;
+        successes = successes + 1;
+        println(value);
+        requestGameExit();
+    }
+
+    Void onError(message: String) {
+        error = message;
+        failures = failures + 1;
+        println(message);
+        requestGameExit();
+    }
+}
+
+Void main() {
+    AsyncSDKScene scene = AsyncSDKScene();
+    scene.run();
+}

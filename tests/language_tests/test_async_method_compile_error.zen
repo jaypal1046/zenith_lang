@@ -1,0 +1,7 @@
+class Worker() {
+    Int value = 7;
+    async Int readValue() {
+        return value;
+    }
+}
+Void main() {}

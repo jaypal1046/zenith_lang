@@ -1,0 +1,51 @@
+import std.io;
+
+@library("builtin")
+foreign "C" {
+    Void requestGameExit();
+}
+
+class AsyncTextureSDKScene() implements Scene {
+    EntityId mesh;
+    String texturePath = "";
+    String error = "";
+    Int successes = 0;
+    Int failures = 0;
+    Int textureBytes = 0;
+
+    Void onLoad() {
+        autoSimulatePhysics = false;
+        autoRenderWorld2D = false;
+        Bool configured = setTexture3DMemoryBudget(16777216);
+        EntityId camera = spawnCamera3D("Camera", 0.0, 1.0, 7.0, 55.0, true);
+        Int id = loadMeshAsync("examples/assets/city_car/car.obj", "onMesh", "onError", 1048576, 5000);
+    }
+
+    Void onMesh(path: String) {
+        mesh = spawnMesh("SDKMesh", path, "", 0.0, 0.0, 0.0);
+        Int id = preloadTexture3DAsync("examples/assets/city_car/car.bmp", "onLoaded", "onError", 1048576, 5000);
+    }
+
+    Void onLoaded(path: String) {
+        texturePath = path;
+        Mesh3DView surface = mesh3D(mesh);
+        surface.texturePath = path;
+        autoRenderWorld3D = true;
+        successes = successes + 1;
+        textureBytes = texture3DMemoryUsage();
+        println("GPU texture ready");
+        requestGameExit();
+    }
+
+    Void onError(message: String) {
+        error = message;
+        failures = failures + 1;
+        println(message);
+        requestGameExit();
+    }
+}
+
+Void main() {
+    AsyncTextureSDKScene scene = AsyncTextureSDKScene();
+    scene.run();
+}

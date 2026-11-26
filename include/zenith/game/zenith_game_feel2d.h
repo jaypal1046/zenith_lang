@@ -27,7 +27,8 @@ public:
     }
 
     void update(float dt) {
-        cameraShake.update(dt);
+        Camera2D shakeCamera;
+        cameraShake.update(dt,shakeCamera);
         screenFlash.update(dt);
 
         if (inHitStop) {

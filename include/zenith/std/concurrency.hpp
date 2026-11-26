@@ -54,31 +54,95 @@ private:
 // Option - nullable values
 template<typename T> class Option {
 public:
-    Option() : has_value_(false) {}
-    Option(const T& v) : data_(v), has_value_(true) {}
-    Option(T&& v) : data_(std::move(v)), has_value_(true) {}
+    Option() = default;
+    Option(const T& v) : data_(v) {}
+    Option(T&& v) : data_(std::move(v)) {}
     static Option none() { return Option(); }
     static Option some(const T& v) { return Option(v); }
     static Option some(T&& v) { return Option(std::move(v)); }
-    bool is_some() const { return has_value_; }
-    bool is_none() const { return !has_value_; }
-    T& value() { if(!has_value_) throw std::runtime_error("Option is None"); return data_; }
-    const T& value() const { if(!has_value_) throw std::runtime_error("Option is None"); return data_; }
-    T value_or(const T& def) const { return has_value_ ? data_ : def; }
+    bool is_some() const { return data_.has_value(); }
+    bool is_none() const { return !data_.has_value(); }
+    T& value() { if(!data_) throw std::runtime_error("Option is None"); return *data_; }
+    const T& value() const { if(!data_) throw std::runtime_error("Option is None"); return *data_; }
+    T value_or(const T& def) const { return data_ ? *data_ : def; }
 private:
-    T data_{};
-    bool has_value_;
+    std::optional<T> data_;
+};
+
+// Generated async calls keep independent workers so nested blocking awaits cannot exhaust a pool.
+class AsyncWorkerGroup {
+    std::mutex mutex_;
+    std::vector<std::future<void>> workers_;
+    bool stopped_=false;
+public:
+    ~AsyncWorkerGroup() { shutdown(); }
+    template<class F> void launch(F&& work) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if(stopped_) throw std::runtime_error("Async runtime has shut down");
+        for(auto it=workers_.begin();it!=workers_.end();) {
+            if(it->wait_for(std::chrono::seconds(0))==std::future_status::ready) it=workers_.erase(it);
+            else ++it;
+        }
+        // Allocate before starting work; allocation failure must not wait on a worker under this lock.
+        workers_.reserve(workers_.size()+1);
+        workers_.push_back(std::async(std::launch::async,std::forward<F>(work)));
+    }
+    void shutdown() {
+        for(;;) {
+            std::vector<std::future<void>> batch;
+            {
+                std::lock_guard<std::mutex> lock(mutex_);
+                if(workers_.empty()) { stopped_=true;return; }
+                batch.swap(workers_);
+            }
+            for(auto& worker:batch) worker.wait();
+        }
+    }
+};
+
+inline AsyncWorkerGroup& asyncWorkerGroup() { static AsyncWorkerGroup workers;return workers; }
+struct AsyncRuntimeScope {
+    AsyncRuntimeScope() { (void)asyncWorkerGroup(); }
+    ~AsyncRuntimeScope() { asyncWorkerGroup().shutdown(); }
+    AsyncRuntimeScope(const AsyncRuntimeScope&)=delete;
+    AsyncRuntimeScope& operator=(const AsyncRuntimeScope&)=delete;
 };
 
 // Promise/Future - async coordination
+namespace detail { inline thread_local bool blockingFutureWaitAllowed=true; }
+
+class NonBlockingFutureScope {
+    bool previous_=detail::blockingFutureWaitAllowed;
+public:
+    NonBlockingFutureScope() { detail::blockingFutureWaitAllowed=false; }
+    ~NonBlockingFutureScope() { detail::blockingFutureWaitAllowed=previous_; }
+    NonBlockingFutureScope(const NonBlockingFutureScope&)=delete;
+    NonBlockingFutureScope& operator=(const NonBlockingFutureScope&)=delete;
+};
+
 struct PromiseStateBase {
     std::exception_ptr exception;
     bool ready = false;
+    bool consumed = false;
+    bool abandoned = false;
     std::mutex mutex;
     std::condition_variable cv;
 };
 
-template<typename T> struct TypedPromiseState : PromiseStateBase { T data{}; };
+struct PromiseProducer {
+    std::shared_ptr<PromiseStateBase> state;
+    explicit PromiseProducer(std::shared_ptr<PromiseStateBase> value) : state(std::move(value)) {}
+    ~PromiseProducer() {
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if(!state->ready) {
+            state->abandoned=true;
+            state->ready=true;
+            state->cv.notify_all();
+        }
+    }
+};
+
+template<typename T> struct TypedPromiseState : PromiseStateBase { std::optional<T> data; };
 
 // Forward declarations
 template<typename T> class Promise;
@@ -89,9 +153,9 @@ template<typename T> class Future {
     std::shared_ptr<TypedPromiseState<T>> state_;
 public:
     Future() = default;
-    bool is_ready() const { std::lock_guard<std::mutex> lock(state_->mutex); return state_->ready; }
-    void wait() const { std::unique_lock<std::mutex> lock(state_->mutex); state_->cv.wait(lock, [this]{return state_->ready;}); }
-    T get() { wait(); if(state_->exception) std::rethrow_exception(state_->exception); return std::move(state_->data); }
+    bool is_ready() const { if(!state_) throw std::future_error(std::future_errc::no_state); std::lock_guard<std::mutex> lock(state_->mutex); return state_->ready; }
+    void wait() const { if(!state_) throw std::future_error(std::future_errc::no_state); std::unique_lock<std::mutex> lock(state_->mutex); if(!state_->ready && !detail::blockingFutureWaitAllowed) throw std::logic_error("Pending Future wait would block the engine thread; use completion callbacks or poll is_ready() between frames"); state_->cv.wait(lock, [this]{return state_->ready;}); }
+    T get() { wait(); std::lock_guard<std::mutex> lock(state_->mutex); if(state_->consumed) throw std::future_error(std::future_errc::no_state); state_->consumed=true; if(state_->abandoned) throw std::future_error(std::future_errc::broken_promise); if(state_->exception) std::rethrow_exception(state_->exception); return std::move(*state_->data); }
     friend class Promise<T>;
     explicit Future(std::shared_ptr<TypedPromiseState<T>> s) : state_(s) {}
 };
@@ -101,9 +165,9 @@ template<> class Future<void> {
     std::shared_ptr<PromiseStateBase> state_;
 public:
     Future() = default;
-    bool is_ready() const { std::lock_guard<std::mutex> lock(state_->mutex); return state_->ready; }
-    void wait() const { std::unique_lock<std::mutex> lock(state_->mutex); state_->cv.wait(lock, [this]{return state_->ready;}); }
-    void get() { wait(); if(state_->exception) std::rethrow_exception(state_->exception); }
+    bool is_ready() const { if(!state_) throw std::future_error(std::future_errc::no_state); std::lock_guard<std::mutex> lock(state_->mutex); return state_->ready; }
+    void wait() const { if(!state_) throw std::future_error(std::future_errc::no_state); std::unique_lock<std::mutex> lock(state_->mutex); if(!state_->ready && !detail::blockingFutureWaitAllowed) throw std::logic_error("Pending Future wait would block the engine thread; use completion callbacks or poll is_ready() between frames"); state_->cv.wait(lock, [this]{return state_->ready;}); }
+    void get() { wait(); std::lock_guard<std::mutex> lock(state_->mutex); if(state_->consumed) throw std::future_error(std::future_errc::no_state); state_->consumed=true; if(state_->abandoned) throw std::future_error(std::future_errc::broken_promise); if(state_->exception) std::rethrow_exception(state_->exception); }
     friend class Promise<void>;
     explicit Future(std::shared_ptr<PromiseStateBase> s) : state_(s) {}
 };
@@ -111,19 +175,21 @@ public:
 // 3. Generic Promise
 template<typename T> class Promise {
     std::shared_ptr<TypedPromiseState<T>> state_;
+    std::shared_ptr<PromiseProducer> producer_;
 public:
-    Promise() : state_(std::make_shared<TypedPromiseState<T>>()) {}
+    Promise() : state_(std::make_shared<TypedPromiseState<T>>()), producer_(std::make_shared<PromiseProducer>(state_)) {}
     void set_value(const T& v) {
         std::unique_lock<std::mutex> lock(state_->mutex);
         if(state_->ready) throw std::runtime_error("Promise fulfilled");
-        state_->data = v; state_->ready = true; state_->cv.notify_all();
+        state_->data.emplace(v); state_->ready = true; state_->cv.notify_all();
     }
     void set_value(T&& v) {
         std::unique_lock<std::mutex> lock(state_->mutex);
         if(state_->ready) throw std::runtime_error("Promise fulfilled");
-        state_->data = std::move(v); state_->ready = true; state_->cv.notify_all();
+        state_->data.emplace(std::move(v)); state_->ready = true; state_->cv.notify_all();
     }
     void set_exception(std::exception_ptr ex) {
+        if(!ex) throw std::invalid_argument("Promise exception must not be null");
         std::unique_lock<std::mutex> lock(state_->mutex);
         if(state_->ready) throw std::runtime_error("Promise fulfilled");
         state_->exception = ex; state_->ready = true; state_->cv.notify_all();
@@ -135,14 +201,16 @@ public:
 // 4. Specialized Promise for void
 template<> class Promise<void> {
     std::shared_ptr<PromiseStateBase> state_;
+    std::shared_ptr<PromiseProducer> producer_;
 public:
-    Promise() : state_(std::make_shared<PromiseStateBase>()) {}
+    Promise() : state_(std::make_shared<PromiseStateBase>()), producer_(std::make_shared<PromiseProducer>(state_)) {}
     void set_value() {
         std::unique_lock<std::mutex> lock(state_->mutex);
         if(state_->ready) throw std::runtime_error("Promise fulfilled");
         state_->ready = true; state_->cv.notify_all();
     }
     void set_exception(std::exception_ptr ex) {
+        if(!ex) throw std::invalid_argument("Promise exception must not be null");
         std::unique_lock<std::mutex> lock(state_->mutex);
         if(state_->ready) throw std::runtime_error("Promise fulfilled");
         state_->exception = ex; state_->ready = true; state_->cv.notify_all();
@@ -196,6 +264,7 @@ class AsyncTaskExecutor {
     bool stop_ = false;
 public:
     explicit AsyncTaskExecutor(size_t n = std::thread::hardware_concurrency()) {
+        if(n==0) n=1;
         for(size_t i = 0; i < n; ++i) workers_.emplace_back([this]{
             while(true) {
                 std::function<void()> task;
@@ -224,7 +293,9 @@ public:
                 promise.set_exception(std::current_exception());
             }
         };
-        { std::lock_guard<std::mutex> lock(queue_mutex_); tasks_.push(std::move(task)); }
+        { std::lock_guard<std::mutex> lock(queue_mutex_);
+          if(stop_) throw std::runtime_error("Executor has shut down");
+          tasks_.push(std::move(task)); }
         condition_.notify_one();
         return promise.get_future();
     }
@@ -279,10 +350,6 @@ namespace zenith {
     }
     inline void await_val(stdlib::Future<void>&& f) {
         f.get();
-    }
-    template<typename T>
-    auto await_val(const T& val) {
-        return val;
     }
 }
 

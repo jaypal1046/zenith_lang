@@ -38,12 +38,6 @@ if %errorlevel% neq 0 (
 echo.
 echo   [OK] zenith.exe built successfully in project root!
 
-:: Copy to user PATH location if present
-if exist "%USERPROFILE%\.zenith\bin" (
-    copy /Y zenith.exe "%USERPROFILE%\.zenith\bin\zenith.exe" >nul
-    echo   [OK] Copied new zenith.exe to %USERPROFILE%\.zenith\bin\zenith.exe
-)
-
 echo.
 echo   TEST: Run with the newly built zenith binary:
 echo.

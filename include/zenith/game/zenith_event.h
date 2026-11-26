@@ -7,6 +7,7 @@
 #include <typeindex>
 #include <functional>
 #include <iostream>
+#include <utility>
 
 namespace zenith {
 
@@ -26,8 +27,9 @@ public:
     template <typename EventType, typename Func>
     void subscribe(Func callback) {
         std::type_index typeIdx(typeid(EventType));
-        m_listeners[typeIdx].push_back([callback](const IEvent& event) {
-            callback(static_cast<const EventType&>(event));
+        auto listener = std::make_shared<Func>(std::move(callback));
+        m_listeners[typeIdx].push_back([listener](const IEvent& event) {
+            (*listener)(static_cast<const EventType&>(event));
         });
     }
 
@@ -36,7 +38,8 @@ public:
         std::type_index typeIdx(typeid(EventType));
         auto it = m_listeners.find(typeIdx);
         if (it != m_listeners.end()) {
-            for (const auto& callback : it->second) {
+            const auto callbacks = it->second;
+            for (const auto& callback : callbacks) {
                 callback(event);
             }
         }

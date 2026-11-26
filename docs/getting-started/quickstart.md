@@ -8,122 +8,34 @@ Get up and running with Zenith in just a few minutes! This guide will walk you t
 - A text editor or IDE (VS Code recommended)
 - Basic programming knowledge
 
-## Step 1: Create Your First Project
+## Step 1. Create a game
 
 ```bash
-# Create a new project directory
-mkdir my-first-zenith-app
-cd my-first-zenith-app
-
-# Initialize a Zenith project
-zenith create . --template=app
+zenith create my_game
+cd my_game
 ```
 
-This creates the following structure:
-```
-my-first-zenith-app/
-├── src/
-│   └── main.zen
-├── zenith.json
-└── README.md
-```
+The game template creates `lib/main.zen` with a starter scene, `desktop/` with build scripts, `tests/` with a gameplay harness, and `assets/` for game assets.
 
-## Step 2: Write Hello World
+## Step 2. Build and run the starter scene
 
-Open `src/main.zen` and replace its contents with:
+On Windows with GCC available on PATH:
 
-```zenith
-import std.io;
-
-Void main() {
-    println("Hello, World from Zenith!");
-    println("Welcome to the future of programming!");
-}
+```bat
+desktopuild.bat
 ```
 
-## Step 3: Compile and Run
+On macOS or Linux, the template supplies `bash desktop/build.sh`. Edit `lib/main.zen` to change the starter scene.
 
-```bash
-# Compile to C++ and run
-zenith src/main.zen -target cpp
+## Step 3. Run the gameplay harness
 
-# Run the compiled program
-./main  # On Windows: main.exe
+```bat
+testsun_gameplay_harness.bat
 ```
 
-You should see:
-```
-Hello, World from Zenith!
-Welcome to the future of programming!
-```
+On macOS or Linux, use `bash tests/run_gameplay_harness.sh`.
 
-## Step 4: Try Web Target
-
-Zenith can compile to web too!
-
-```bash
-# Compile to web
-zenith src/main.zen -target web
-
-# This generates an HTML file
-# Open it in your browser
-open index.html  # macOS
-xdg-open index.html  # Linux
-start index.html  # Windows
-```
-
-## Step 5: Build a Simple UI
-
-Let's create an interactive application:
-
-```zenith
-import std.io;
-
-class CounterApp() {
-    Int count = 0;
-    
-    UI build() {
-        return Column(
-            Text("Counter App", fontWeight: "bold", fontSize: "24"),
-            Text("Count: " + String(count), fontSize: "18"),
-            Row(
-                Button("Increment", onClick: increment),
-                Button("Decrement", onClick: decrement),
-                Button("Reset", onClick: reset)
-            ),
-            spacing: 10
-        );
-    }
-    
-    Void increment() {
-        count = count + 1;
-        println("Count incremented to: " + String(count));
-    }
-    
-    Void decrement() {
-        count = count - 1;
-        println("Count decremented to: " + String(count));
-    }
-    
-    Void reset() {
-        count = 0;
-        println("Count reset to: " + String(count));
-    }
-}
-
-Void main() {
-    CounterApp app = CounterApp();
-    zenith::runInteractiveLoop(app);
-}
-```
-
-Compile and run:
-```bash
-zenith src/main.zen -target cpp
-./main
-```
-
-## Step 6: Explore Language Features
+## Step 4. Explore language features
 
 ### Variables and Types
 
@@ -235,7 +147,7 @@ Void main() {
 }
 ```
 
-## Step 7: Use the Package Manager
+## Step 5. Use the package manager
 
 ```bash
 # Install a package
@@ -251,7 +163,7 @@ zenith search http
 zenith add chart.js
 ```
 
-## Step 8: Enable LSP in Your Editor
+## Step 6. Enable LSP in your editor
 
 ### VS Code
 

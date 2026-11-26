@@ -26,11 +26,11 @@ Zenith embeds Facebook Yoga direct C++ layout sources inside [`lib/yoga/`](file:
 ---
 
 ## 4. ✅ Compilable Game SDK Examples & Reference Code (`examples/game_sdk/`)
-- **Playable Slice Game** ([examples/game_sdk/playable_slice.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/playable_slice.zen), [playable_slice.cpp](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/playable_slice.cpp)):
+- **Playable Slice Game** ([examples/game_sdk/playable_slice.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/playable_slice.zen)):
   - Complete arena crawler game showcasing 2D tilemap collision, character runner controls, pickups, audio clips, follow camera, and live debug canvas.
-- **3D Character Controller Sample** ([examples/game_sdk/code_first_scene_3d.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/code_first_scene_3d.zen), [code_first_scene_3d.cpp](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/code_first_scene_3d.cpp)):
+- **3D Character Controller Sample** ([examples/game_sdk/code_first_scene_3d.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/code_first_scene_3d.zen)):
   - Code-first 3D scene demonstrating 3D capsule colliders, 3D character controller movement, 3D camera FOV, and directional lights.
-- **2D Code-First Scene** ([examples/game_sdk/code_first_scene.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/code_first_scene.zen), [code_first_scene.cpp](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/code_first_scene.cpp)):
+- **2D Code-First Scene** ([examples/game_sdk/code_first_scene.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/code_first_scene.zen)):
   - 2D ECS entity instancing, sprite rendering, and physics rigid body dynamics.
 - **Gameplay Input & Camera Follow** ([examples/game_sdk/gameplay_input.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/gameplay_input.zen), [examples/game_sdk/follow_camera_scene.cpp](file:///c:/Jay/_Plugin/zenith_lang/examples/game_sdk/follow_camera_scene.cpp)):
   - Dedicated input polling tests and smooth camera target tracking.

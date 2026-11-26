@@ -102,6 +102,8 @@ public:
 };
 
 } // namespace spatial
+using spatial::Point2D;
+using spatial::Rect2D;
 } // namespace zenith
 
 #endif // ZENITH_SPATIAL_H

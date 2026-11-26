@@ -5,6 +5,7 @@
 #include <functional>
 #include <iostream>
 #include <utility>
+#include <optional>
 
 namespace zenith {
 
@@ -12,42 +13,41 @@ namespace zenith {
 template <typename T>
 class Option {
 private:
-    T m_value;
-    bool m_hasValue = false;
+    std::optional<T> m_value;
 
 public:
-    Option() : m_hasValue(false) {}
-    Option(const T& value) : m_value(value), m_hasValue(true) {}
-    Option(T&& value) : m_value(std::move(value)), m_hasValue(true) {}
+    Option() = default;
+    Option(const T& value) : m_value(value) {}
+    Option(T&& value) : m_value(std::move(value)) {}
 
     static Option<T> Some(const T& val) { return Option<T>(val); }
     static Option<T> None() { return Option<T>(); }
 
-    bool isSome() const { return m_hasValue; }
-    bool isNone() const { return !m_hasValue; }
+    bool isSome() const { return m_value.has_value(); }
+    bool isNone() const { return !m_value.has_value(); }
 
     T unwrapOr(const T& fallback) const {
-        return m_hasValue ? m_value : fallback;
+        return m_value ? *m_value : fallback;
     }
 
     T& unwrap() {
-        if (!m_hasValue) {
+        if (!m_value) {
             throw std::runtime_error("Attempted to unwrap a None Option value!");
         }
-        return m_value;
+        return *m_value;
     }
 
     const T& unwrap() const {
-        if (!m_hasValue) {
+        if (!m_value) {
             throw std::runtime_error("Attempted to unwrap a None Option value!");
         }
-        return m_value;
+        return *m_value;
     }
 
     template <typename Func>
     void ifSome(Func func) const {
-        if (m_hasValue) {
-            func(m_value);
+        if (m_value) {
+            func(*m_value);
         }
     }
 };

@@ -17,10 +17,12 @@
 #include "zenith_tween.h"
 #include "zenith_null_safety.h"
 #include "zenith_job_system.h"
+#include "zenith_async_tasks.h"
 #include "zenith_event.h"
 #include "zenith_save_system.h"
 #include "zenith_input_virtual.h"
 #include "zenith_camera3d.h"
+#include "zenith_world_renderer3d.h"
 #include "zenith_noise.h"
 #include "zenith_spatial_audio.h"
 #include "zenith_camera_fx.h"
@@ -200,106 +202,38 @@
 
 namespace zenith {
 
-// Thread-safe singleton for keyboard and mouse states
+// Preserve the language input API while sharing the native input state.
 class InputState {
+    static KeyCode keyCode(std::string name) {
+        if(name.size()==1 && std::isalnum(static_cast<unsigned char>(name[0])))
+            return static_cast<KeyCode>(std::toupper(static_cast<unsigned char>(name[0])));
+        std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
+        static const std::unordered_map<std::string,int> names{
+            {"arrowleft",37},{"left",37},{"arrowright",39},{"right",39},{"arrowup",38},{"up",38},{"arrowdown",40},{"down",40},
+            {"space",32},{" ",32},{"escape",27},{"esc",27},{"enter",13},{"tab",9},{"backspace",8},
+            {"shift",16},{"control",17},{"ctrl",17},{"alt",18},
+            {"mouseleft",1},{"mouseright",2},{"mousemiddle",4},{"[",219},{"]",221}
+        };
+        auto found=names.find(name);
+        if(found!=names.end()) return static_cast<KeyCode>(found->second);
+        if(name.size()>=2 && name.size()<=3 && name[0]=='f') {
+            int number=0;
+            for(size_t i=1;i<name.size();++i) {if(name[i]<'0'||name[i]>'9') return KeyCode::Unknown;number=number*10+name[i]-'0';}
+            if(number>=1 && number<=24) return static_cast<KeyCode>(111+number);
+        }
+        return KeyCode::Unknown;
+    }
 public:
-    static InputState& getInstance() {
-        static InputState instance;
-        return instance;
-    }
-
-    void beginFrame() {
-        std::lock_guard<std::mutex> lock(mtx);
-        justPressed.clear();
-        justReleased.clear();
-    }
-    
-    void setKeyPressed(const std::string& key, bool pressed) {
-        if (key.empty()) {
-            return;
-        }
-
-        std::lock_guard<std::mutex> lock(mtx);
-        bool wasPressed = false;
-        auto it = keys.find(key);
-        if (it != keys.end()) {
-            wasPressed = it->second;
-        }
-
-        keys[key] = pressed;
-        if (wasPressed == pressed) {
-            return;
-        }
-
-        if (pressed) {
-            justPressed[key] = true;
-            justReleased.erase(key);
-        } else {
-            justReleased[key] = true;
-            justPressed.erase(key);
-        }
-    }
-    
-    bool isKeyPressed(const std::string& key) {
-        std::lock_guard<std::mutex> lock(mtx);
-        auto it = keys.find(key);
-        if (it != keys.end()) {
-            return it->second;
-        }
-        return false;
-    }
-
-    bool wasKeyPressed(const std::string& key) {
-        std::lock_guard<std::mutex> lock(mtx);
-        auto it = justPressed.find(key);
-        return it != justPressed.end() && it->second;
-    }
-
-    bool wasKeyReleased(const std::string& key) {
-        std::lock_guard<std::mutex> lock(mtx);
-        auto it = justReleased.find(key);
-        return it != justReleased.end() && it->second;
-    }
-
-    float getAxis(const std::string& negativeKey, const std::string& positiveKey) {
-        std::lock_guard<std::mutex> lock(mtx);
-        float axis = 0.0f;
-        auto negative = keys.find(negativeKey);
-        auto positive = keys.find(positiveKey);
-        if (negative != keys.end() && negative->second) {
-            axis -= 1.0f;
-        }
-        if (positive != keys.end() && positive->second) {
-            axis += 1.0f;
-        }
-        return axis;
-    }
-    
-    void setMousePos(float x, float y) {
-        std::lock_guard<std::mutex> lock(mtx);
-        mouseX = x;
-        mouseY = y;
-    }
-    
-    float getMouseX() {
-        std::lock_guard<std::mutex> lock(mtx);
-        return mouseX;
-    }
-    
-    float getMouseY() {
-        std::lock_guard<std::mutex> lock(mtx);
-        return mouseY;
-    }
-    
-private:
-    std::unordered_map<std::string, bool> keys;
-    std::unordered_map<std::string, bool> justPressed;
-    std::unordered_map<std::string, bool> justReleased;
-    float mouseX = 0.0f;
-    float mouseY = 0.0f;
-    std::mutex mtx;
-    
-    InputState() = default;
+    static InputState& getInstance() {static InputState instance;return instance;}
+    void beginFrame() {Input::endFrame();}
+    void setKeyPressed(const std::string& key,bool pressed) {auto code=keyCode(key);if(code!=KeyCode::Unknown) Input::updateKey(static_cast<int>(code),pressed);}
+    bool isKeyPressed(const std::string& key) {auto code=keyCode(key);return code!=KeyCode::Unknown && Input::isKeyDown(code);}
+    bool wasKeyPressed(const std::string& key) {auto code=keyCode(key);return code!=KeyCode::Unknown && Input::isKeyPressed(code);}
+    bool wasKeyReleased(const std::string& key) {auto code=keyCode(key);return code!=KeyCode::Unknown && Input::wasKeyReleased(code);}
+    float getAxis(const std::string& negative,const std::string& positive) {return Input::getAxis(keyCode(negative),keyCode(positive));}
+    void setMousePos(float x,float y) {Input::updateMousePosition(x*8,y*20);}
+    float getMouseX() {return Input::getMouseX()/8;}
+    float getMouseY() {return Input::getMouseY()/20;}
 };
 
 inline void resolveColorRgb(const std::string& color, float& r, float& g, float& b) {
@@ -339,83 +273,6 @@ inline std::string resolveAnsiBackground(const std::string& color) {
 }
 
 #ifdef _WIN32
-inline std::string vkToString(WPARAM wParam) {
-    switch (wParam) {
-        case VK_LEFT:   return "ArrowLeft";
-        case VK_RIGHT:  return "ArrowRight";
-        case VK_UP:     return "ArrowUp";
-        case VK_DOWN:   return "ArrowDown";
-        case 'A':       return "a";
-        case 'D':       return "d";
-        case 'W':       return "w";
-        case 'S':       return "s";
-        case VK_ESCAPE: return "Escape";
-        case VK_SPACE:  return "Space";
-        default: {
-            if (wParam >= 'A' && wParam <= 'Z') {
-                return std::string(1, static_cast<char>(tolower(wParam)));
-            }
-            if (wParam >= '0' && wParam <= '9') {
-                return std::string(1, static_cast<char>(wParam));
-            }
-            return "";
-        }
-    }
-}
-
-static HGLRC hRC = NULL;
-static HDC hDC = NULL;
-static HWND hWnd = NULL;
-static GLuint fontListBase = 0;
-
-inline void setupPixelFormat(HDC hDC) {
-    PIXELFORMATDESCRIPTOR pfd = {
-        sizeof(PIXELFORMATDESCRIPTOR),
-        1,
-        PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER,
-        PFD_TYPE_RGBA,
-        32,
-        0, 0, 0, 0, 0, 0,
-        0,
-        0,
-        0,
-        0, 0, 0, 0,
-        24,
-        8,
-        0,
-        PFD_MAIN_PLANE,
-        0,
-        0, 0, 0
-    };
-    int pf = ChoosePixelFormat(hDC, &pfd);
-    SetPixelFormat(hDC, pf, &pfd);
-}
-
-inline LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    switch (msg) {
-        case WM_CLOSE:
-            DestroyWindow(hwnd);
-            break;
-        case WM_DESTROY:
-            PostQuitMessage(0);
-            break;
-        case WM_KEYDOWN:
-            zenith::InputState::getInstance().setKeyPressed(zenith::vkToString(wParam), true);
-            break;
-        case WM_KEYUP:
-            zenith::InputState::getInstance().setKeyPressed(zenith::vkToString(wParam), false);
-            break;
-        case WM_MOUSEMOVE: {
-            float mouseX = static_cast<float>(LOWORD(lParam)) / 8.0f;
-            float mouseY = static_cast<float>(HIWORD(lParam)) / 20.0f;
-            zenith::InputState::getInstance().setMousePos(mouseX, mouseY);
-            break;
-        }
-        default:
-            return DefWindowProcA(hwnd, msg, wParam, lParam);
-    }
-    return 0;
-}
 #endif
 
 #ifdef __ANDROID__
@@ -784,7 +641,7 @@ public:
     void present() {
         if (use_opengl) {
 #ifdef _WIN32
-            SwapBuffers(hDC);
+            SwapBuffers(wglGetCurrentDC());
 #endif
             return;
         }
@@ -797,11 +654,23 @@ public:
 
 class Game {
 public:
+    AsyncTasks tasks;
     virtual ~Game() = default;
     virtual void init() {}
     virtual void update(float dt) {}
     virtual void draw(Canvas& canvas) {}
+    virtual void shutdown() {}
+    virtual void onFocusChanged(bool focused) {}
 };
+
+inline thread_local NativeWindow* activeGameWindow=nullptr;
+inline bool isWindowFocused() {return activeGameWindow && activeGameWindow->hasFocus();}
+inline bool setMouseCaptured(bool captured) {return activeGameWindow ? activeGameWindow->captureMouse(captured) : !captured;}
+inline void clearGameInput() { Input::reset(); }
+inline void requestGameExit() {if(activeGameWindow) activeGameWindow->requestClose();}
+inline float getMouseDeltaX() {return Input::getMouseDeltaX();}
+inline float getMouseDeltaY() {return Input::getMouseDeltaY();}
+inline float getMouseWheel() {return Input::getMouseWheel();}
 
 template<typename SceneType, typename std::enable_if_t<std::is_base_of_v<game::Scene, SceneType>, int> = 0>
 inline void runGameLoop(SceneType& scene);
@@ -1455,8 +1324,17 @@ inline bool followPrimaryCamera3D(
 class SceneGame : public Game {
 public:
     explicit SceneGame(game::Scene& scene) : scene(scene) {}
+    ~SceneGame() override {
+        try {shutdown();}
+        catch(const std::exception& error) {std::fprintf(stderr,"Scene shutdown failed during destruction: %s\n",error.what());}
+        catch(...) {std::fprintf(stderr,"Scene shutdown failed during destruction\n");}
+    }
 
     void init() override {
+        if(stopped) tasks.restart();
+        stopped=false;
+        scene.attachAsyncTasks(tasks,renderer3D);
+        attached=true;
         scene.load();
     }
 
@@ -1466,6 +1344,7 @@ public:
 
     void draw(Canvas& canvas) override {
         canvas.clear(scene.clearColor);
+        if(scene.autoRenderWorld3D && canvas.use_opengl) renderer3D.draw(scene.world);
         if (scene.autoRenderWorld2D) {
             drawWorld2D(canvas, scene.world, scene.drawEntityNames);
         }
@@ -1480,7 +1359,13 @@ public:
         }
     }
 
+    void shutdown() override {if(stopped) return;stopped=true;tasks.shutdown();scene.detachAsyncTasks(tasks);try {if(attached) {attached=false;scene.notifyShutdown();}} catch(...) {renderer3D.clear();throw;}renderer3D.clear();}
+    void onFocusChanged(bool focused) override {scene.notifyFocusChanged(focused);}
+
 private:
+    WorldRenderer3D renderer3D;
+    bool stopped=false;
+    bool attached=false;
     game::Scene& scene;
 };
 
@@ -1641,106 +1526,70 @@ inline void runGameLoop(SceneType& scene) {
 
 template<typename GameType, typename std::enable_if_t<!std::is_base_of_v<game::Scene, GameType>, int>>
 inline void runGameLoop(GameType& game) {
+    stdlib::NonBlockingFutureScope nonBlockingFutures;
 #ifdef _WIN32
-    WNDCLASSEXA wc = {0};
-    wc.cbSize = sizeof(WNDCLASSEXA);
-    wc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
-    wc.lpfnWndProc = WndProc;
-    wc.hInstance = GetModuleHandleA(NULL);
-    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-    wc.lpszClassName = "ZenithGameWindow";
-    
-    if (RegisterClassExA(&wc)) {
-        RECT rect = {0, 0, 1024, 576};
-        AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
-        
-        hWnd = CreateWindowExA(
-            0,
-            "ZenithGameWindow",
-            "Zenith Game Engine",
-            WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-            CW_USEDEFAULT, CW_USEDEFAULT,
-            rect.right - rect.left, rect.bottom - rect.top,
-            NULL, NULL, GetModuleHandleA(NULL), NULL
-        );
-        
-        if (hWnd) {
-            hDC = GetDC(hWnd);
-            setupPixelFormat(hDC);
-            hRC = wglCreateContext(hDC);
-            wglMakeCurrent(hDC, hRC);
-            
-            fontListBase = glGenLists(256);
-            HFONT hFont = CreateFontA(-16, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE,
-                                      ANSI_CHARSET, OUT_TT_ONLY_PRECIS, CLIP_DEFAULT_PRECIS,
-                                      ANTIALIASED_QUALITY, FF_DONTCARE | DEFAULT_PITCH, "Courier New");
-SelectObject(hDC, hFont);
-            wglUseFontBitmapsA(hDC, 0, 256, fontListBase);
-            
-            glViewport(0, 0, 1024, 576);
-            glMatrixMode(GL_PROJECTION);
-            glLoadIdentity();
-            glOrtho(0.0, 1024.0, 576.0, 0.0, -1.0, 1.0);
-            glMatrixMode(GL_MODELVIEW);
-            glLoadIdentity();
-            
-            Canvas canvas(128, 28, true);
-            canvas.fontListBase = fontListBase;
-            
-            game.init();
-            
-            auto last_time = std::chrono::high_resolution_clock::now();
-            MSG msg = {0};
-            bool running = true;
-            
-            while (running) {
-                InputState::getInstance().beginFrame();
-                while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
-                    if (msg.message == WM_QUIT) {
-                        running = false;
-                        break;
-                    }
-                    TranslateMessage(&msg);
-                    DispatchMessageA(&msg);
-                }
-                
-                if (!running) break;
-
-                RECT clientRect;
-                GetClientRect(hWnd, &clientRect);
-                int winW = clientRect.right - clientRect.left;
-                int winH = clientRect.bottom - clientRect.top;
-                if (winW < 100) winW = 1024;
-                if (winH < 100) winH = 576;
-
-                glViewport(0, 0, winW, winH);
-                glMatrixMode(GL_PROJECTION);
-                glLoadIdentity();
-                glOrtho(0.0, static_cast<double>(winW), static_cast<double>(winH), 0.0, -1.0, 1.0);
-                glMatrixMode(GL_MODELVIEW);
-                glLoadIdentity();
-
-                canvas.width = std::max(10, winW / 8);
-                canvas.height = std::max(5, winH / 20);
-                
-                auto current_time = std::chrono::high_resolution_clock::now();
-                float dt = std::chrono::duration<float>(current_time - last_time).count();
-                last_time = current_time;
-                
-                game.update(dt);
-                canvas.clear("black");
-                game.draw(canvas);
-                canvas.present();
-                
-                std::this_thread::sleep_for(std::chrono::milliseconds(16));
-            }
-            
-            wglMakeCurrent(NULL, NULL);
-            wglDeleteContext(hRC);
-            ReleaseDC(hWnd, hDC);
-            DestroyWindow(hWnd);
-            return;
+    {
+    if(activeGameWindow) throw std::runtime_error("A game event loop is already active on this thread");
+    NativeWindow window;
+    WindowConfig config;config.title="Zenith Game Engine";config.width=1024;config.height=576;
+    if(!window.initialize(config)) throw std::runtime_error("Cannot initialize the native game window or OpenGL context");
+    HDC dc=wglGetCurrentDC();
+    GLuint font=glGenLists(256);
+    HFONT nativeFont=CreateFontA(-16,0,0,0,FW_BOLD,FALSE,FALSE,FALSE,ANSI_CHARSET,OUT_TT_ONLY_PRECIS,
+                               CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,FF_DONTCARE|DEFAULT_PITCH,"Courier New");
+    HGDIOBJ previousFont=nativeFont ? SelectObject(dc,nativeFont) : nullptr;
+    bool fontReady=font && nativeFont && wglUseFontBitmapsA(dc,0,256,font);
+    if(previousFont && previousFont!=HGDI_ERROR) SelectObject(dc,previousFont);
+    if(nativeFont) DeleteObject(nativeFont);
+    if(!fontReady) {if(font) glDeleteLists(font,256);throw std::runtime_error("Cannot initialize the game canvas font");}
+    Canvas canvas(128,28,true);canvas.fontListBase=font;
+    activeGameWindow=&window;
+    auto cleanup=[&]() {
+        activeGameWindow=nullptr;
+        window.captureMouse(false);Input::reset();
+        if constexpr(std::is_base_of_v<Game,GameType>) {
+            game.tasks.shutdown();
+            try {game.shutdown();} catch(...) {glDeleteLists(font,256);throw;}
         }
+        glDeleteLists(font,256);
+    };
+    try {
+        if constexpr(std::is_base_of_v<Game,GameType>) game.tasks.restart();
+        game.init();
+        bool previousFocus=false,firstFrame=true;
+        while(!window.shouldClose()) {
+            const auto frameStart=std::chrono::steady_clock::now();
+            window.pollEvents();
+            if(window.shouldClose()) break;
+            bool focused=window.hasFocus();
+            if(window.consumeFocusLoss()) {
+                if constexpr(std::is_base_of_v<Game,GameType>) game.onFocusChanged(false);
+                previousFocus=false;firstFrame=false;
+            }
+            if(window.shouldClose()) break;
+            if(firstFrame || focused!=previousFocus) {
+                if constexpr(std::is_base_of_v<Game,GameType>) game.onFocusChanged(focused);
+            }
+            if(window.shouldClose()) break;
+            if constexpr(std::is_base_of_v<Game,GameType>) game.tasks.poll();
+            if(window.shouldClose()) break;
+            float dt=focused && previousFocus ? std::clamp(static_cast<float>(window.getDeltaTime()),0.0f,0.1f) : 0.0f;
+            previousFocus=focused;firstFrame=false;
+            if(!focused) {window.captureMouse(false);Input::reset();}
+            else game.update(dt);
+            if(window.shouldClose()) break;
+            if(!window.isMinimized()) {
+                int width=std::max(1,window.getWidth()),height=std::max(1,window.getHeight());
+                glViewport(0,0,width,height);glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,width,height,0,-1,1);
+                glMatrixMode(GL_MODELVIEW);glLoadIdentity();
+                canvas.width=std::max(10,width/8);canvas.height=std::max(5,height/20);
+                game.draw(canvas);canvas.present();
+            }
+            std::this_thread::sleep_until(frameStart+std::chrono::milliseconds(focused ? 16 : 100));
+        }
+    } catch(...) {auto error=std::current_exception();try {cleanup();} catch(...) {}std::rethrow_exception(error);}
+    cleanup();
+    return;
     }
 #endif
 
@@ -1837,33 +1686,6 @@ public:
     }
 };
 
-class Camera2D {
-public:
-    physics::Vec2 position;
-    float zoom = 1.0f;
-    float smoothness = 0.1f;
-
-    void follow(const physics::Vec2& targetPos, physics::Vec2 offset = physics::Vec2(0, 0)) {
-        physics::Vec2 target = targetPos + offset;
-        position.x += (target.x - position.x) * smoothness;
-        position.y += (target.y - position.y) * smoothness;
-    }
-};
-
-class Camera3D {
-public:
-    physics::Vec3 position;
-    physics::Vec3 target;
-    float fov = 60.0f;
-    float nearClip = 0.1f;
-    float farClip = 1000.0f;
-
-    void follow(const physics::Vec3& targetPos, float distance = 5.0f) {
-        target = targetPos;
-        position = targetPos + physics::Vec3(0, 2.0f, -distance);
-    }
-};
-
 struct PointLight {
     physics::Vec3 position;
     float intensity = 1.0f;
@@ -1895,6 +1717,13 @@ public:
 
 // Global C FFI Wrappers prefixed with _zenith_builtin_
 extern "C" {
+    inline float _zenith_builtin_getMouseDeltaX() {return zenith::getMouseDeltaX();}
+    inline float _zenith_builtin_getMouseDeltaY() {return zenith::getMouseDeltaY();}
+    inline float _zenith_builtin_getMouseWheel() {return zenith::getMouseWheel();}
+    inline bool _zenith_builtin_isWindowFocused() {return zenith::isWindowFocused();}
+    inline bool _zenith_builtin_setMouseCaptured(bool captured) {return zenith::setMouseCaptured(captured);}
+    inline void _zenith_builtin_clearGameInput() { zenith::clearGameInput(); }
+    inline void _zenith_builtin_requestGameExit() {zenith::requestGameExit();}
     inline bool _zenith_builtin_isKeyPressed(const char* key) {
         return zenith::InputState::getInstance().isKeyPressed(key);
     }

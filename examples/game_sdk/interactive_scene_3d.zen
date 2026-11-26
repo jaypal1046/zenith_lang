@@ -1,0 +1,307 @@
+import std.io;
+
+@library("builtin")
+foreign "C" {
+    Bool isKeyPressed(String key);
+    Bool wasKeyPressed(String key);
+    Float getAxis(String negativeKey, String positiveKey);
+    Float getMouseDeltaX();
+    Float getMouseDeltaY();
+    Bool setMouseCaptured(Bool captured);
+    Void clearGameInput();
+    Void requestGameExit();
+}
+
+class InteractiveScene3D() implements Scene {
+    EntityId camera;
+    EntityId player;
+    EntityId lightPanel;
+    EntityId coolLight;
+    EntityId warmLight;
+    EntityId attendant;
+    Bool controlsEnabled = false;
+    Bool hasPlayed = false;
+    Bool captureNeedsPointer = false;
+    Bool panelInReach = false;
+    Bool displayLightsOn = true;
+    Bool attendantWaving = false;
+    String aimSettingsPath = "";
+    Bool aimSettingsChanged = false;
+    Int mouseSensitivityPercent = 100;
+    Bool invertMouseY = false;
+
+    Void onLoad() {
+        name = "Zenith Motor Hall";
+        AimSettings3D savedAim = loadAimSettings3D(aimSettingsPath);
+        mouseSensitivityPercent = savedAim.sensitivityPercent;
+        invertMouseY = savedAim.invertY;
+        clearColor = "#111b29";
+        autoRenderWorld2D = false;
+        autoRenderWorld3D = true;
+        fixedDeltaTime = 0.008333333;
+        maxFixedStepsPerFrame = 12;
+
+        roomBox("Floor", 0.0, -0.25, -2.0, 20.0, 0.5, 23.0, "#485666", true);
+        roomBox("North wall", 0.0, 2.2, -13.5, 20.0, 4.4, 0.5, "#415565", true);
+        roomBox("South wall", 0.0, 2.2, 9.5, 20.0, 4.4, 0.5, "#415565", true);
+        roomBox("West wall", -10.0, 2.2, -2.0, 0.5, 4.4, 23.0, "#526c78", true);
+        roomBox("East wall", 10.0, 2.2, -2.0, 0.5, 4.4, 23.0, "#526c78", true);
+        roomBox("Roof", 0.0, 4.6, -2.0, 20.0, 0.4, 23.0, "#667b8c", true);
+
+        roomBox("Display base", 0.0, 0.21, -3.0, 5.9, 0.42, 7.0, "#233741", true);
+        roomBox("Display border", 0.0, 0.06, -3.0, 6.1, 0.10, 7.2, "#41ddc8", false);
+        roomBox("Front path left", -2.3, 0.01, 4.9, 0.08, 0.02, 7.3, "#46c9be", false);
+        roomBox("Front path right", 2.3, 0.01, 4.9, 0.08, 0.02, 7.3, "#46c9be", false);
+        roomBox("Rear accent", 0.0, 2.8, -13.20, 17.3, 0.18, 0.08, "#2bc7bc", false);
+        roomBox("Rear bench", -6.2, 0.40, -11.1, 4.3, 0.80, 0.9, "#b67443", true);
+        roomBox("Low obstacle", 6.2, 0.34, -1.5, 2.0, 0.68, 1.8, "#cc874c", true);
+        roomBox("Low obstacle cap", 6.2, 0.69, -1.5, 2.02, 0.04, 1.82, "#efc173", false);
+        roomBox("West column", -7.2, 2.2, -6.0, 0.7, 4.4, 0.7, "#2d4a58", true);
+        roomBox("East column", 7.2, 2.2, -6.0, 0.7, 4.4, 0.7, "#2d4a58", true);
+        roomBox("Ceiling rail left", -3.7, 4.36, -2.0, 0.18, 0.10, 17.5, "#9be8ee", false);
+        roomBox("Ceiling rail right", 3.7, 4.36, -2.0, 0.18, 0.10, 17.5, "#ffe0a5", false);
+        roomBox("Lighting pedestal", 1.8, 0.69, 4.2, 0.42, 1.38, 0.32, "#283e4b", true);
+        lightPanel = roomBox("Lighting panel", 1.8, 1.58, 4.2, 0.72, 0.46, 0.20, "#62edd5", true);
+
+        EntityId car = spawnMesh("Display car", "examples/assets/city_car/car.obj", "", 0.0, 0.42, -3.0);
+        Mesh3DView surface = mesh3D(car);
+        surface.texturePath = "examples/assets/city_car/car.bmp";
+        attachBoxCollider3D(car, 2.29, 1.56, 4.26, false);
+        BoxCollider3DView carCollider = boxCollider3D(car);
+        carCollider.offsetY = 0.78;
+        spawnDirectionalLight3D("Key", 0.0, 0.0, 0.0, -0.5, -1.0, -0.8, "#fff2da", 0.62, false);
+        coolLight = spawnPointLight3D("Cool display light", -3.5, 3.3, -3.0, "#82eaff", 0.95, 12.0);
+        warmLight = spawnPointLight3D("Warm display light", 4.0, 3.3, 1.5, "#ffbd7c", 0.85, 12.0);
+        spawnPointLight3D("Rear fill", 0.0, 2.6, -10.2, "#99c5ff", 0.65, 10.0);
+        attendant = spawnMesh("Attendant", "examples/assets/sdk/attendant.obj", "", -1.65, 0.0, 2.0);
+        Mesh3DView attendantSurface = mesh3D(attendant);
+        attendantSurface.tint = "#95cadb";
+        if (bindAnimation3D(attendant, "examples/assets/sdk/attendant.zanim")) {
+            playAnimation3D(attendant, "idle", true, 0.0);
+        }
+
+        player = spawnCharacter3D("Player", "", "", "", 0.0, 0.36, 6.5);
+        Mesh3DView playerMesh = mesh3D(player);
+        playerMesh.visible = false;
+        attachSphereCollider3D(player, 0.36, false);
+        setEntityLayer(player, 2);
+        Character3DView character = character3D(player);
+        character.moveSpeed = 4.0;
+        character.jumpSpeed = 4.8;
+        character.groundAcceleration = 36.0;
+        character.groundFriction = 28.0;
+        character.airAcceleration = 18.0;
+        character.airControl = 0.6;
+
+        camera = spawnCamera3D("MainCamera", 0.0, 1.28, 0.0, 68.0, true);
+        setParent(camera, player);
+        Camera3DView view = camera3D(camera);
+        view.nearClip = 0.045;
+        view.farClip = 45.0;
+    }
+
+    EntityId roomBox(label: String, x: Float, y: Float, z: Float, width: Float, height: Float, depth: Float, tint: String, solid: Bool) {
+        EntityId box = spawnMesh(label, "examples/assets/sdk/room_box.obj", "", x, y, z);
+        Transform3DView transform = transform3D(box);
+        transform.scaleX = width;
+        transform.scaleY = height;
+        transform.scaleZ = depth;
+        Mesh3DView surface = mesh3D(box);
+        surface.tint = tint;
+        if (solid) { attachBoxCollider3D(box, width, height, depth, false); }
+        return box;
+    }
+
+    Void onFocusChanged(focused: Bool) {
+        if (!focused) {
+            if (hasPlayed) { pauseGame(); }
+        }
+    }
+
+    Void pauseGame() {
+        paused = true;
+        controlsEnabled = false;
+        captureNeedsPointer = false;
+        panelInReach = false;
+        setMouseCaptured(false);
+        clearGameInput();
+        setCharacterMove3D(player, 0.0, 0.0, 0.0);
+    }
+
+    Void onShutdown() {
+        controlsEnabled = false;
+        setMouseCaptured(false);
+        if (aimSettingsChanged) {
+            if (aimSettingsPath != "") {
+                if (saveAimSettings3D(aimSettingsPath, mouseSensitivityPercent, invertMouseY)) {
+                    aimSettingsChanged = false;
+                } else {
+                    println("Could not save Motor Hall aim settings.");
+                }
+            }
+        }
+    }
+
+    Void onFrame(dt: Float) {
+        if (paused) {
+            Bool resumeRequested = wasKeyPressed("Escape");
+            if (wasKeyPressed("Enter")) { resumeRequested = true; }
+            if (wasKeyPressed("q")) {
+                requestGameExit();
+            } else {
+                if (resumeRequested) {
+                    paused = false;
+                    clearGameInput();
+                } else {
+                    updateAimSettings();
+                }
+            }
+        } else {
+            if (wasKeyPressed("Escape")) {
+                pauseGame();
+            } else {
+                hasPlayed = true;
+                updateGameplay(dt);
+            }
+        }
+    }
+
+    Void updateGameplay(dt: Float) {
+        if (attendantWaving) {
+            if (!animationPlaying3D(attendant)) {
+                attendantWaving = false;
+                playAnimation3D(attendant, "idle", true, 0.25);
+            }
+        }
+        if (wasKeyPressed("p")) {
+            if (controlsEnabled) {
+                controlsEnabled = false;
+                setMouseCaptured(false);
+            } else {
+                controlsEnabled = setMouseCaptured(true);
+                captureNeedsPointer = !controlsEnabled;
+            }
+        }
+        updateAimSettings();
+        if (controlsEnabled) {
+            Float sensitivity = mouseSensitivityPercent * 0.000025;
+            lookCamera3D(camera, getMouseDeltaX(), getMouseDeltaY(), sensitivity, invertMouseY);
+        }
+        Float keyboardLook = 1.5 * dt;
+        lookCamera3D(camera, getAxis("ArrowLeft", "ArrowRight") * keyboardLook,
+            getAxis("ArrowUp", "ArrowDown") * keyboardLook, 1.0, false);
+        Float side = getAxis("a", "d");
+        Float forward = getAxis("s", "w");
+        Character3DView character = character3D(player);
+        character.moveSpeed = 4.0;
+        if (isKeyPressed("Shift")) { character.moveSpeed = 6.5; }
+        Camera3DView view = camera3D(camera);
+        setCharacterMoveRelative3D(player, side, forward, view.rotationY);
+        if (wasKeyPressed("Space")) { jumpCharacter3D(player); }
+
+        RaycastHit3DResult aim = raycastCamera3D(camera, 2.5, 1);
+        panelInReach = false;
+        if (aim.hit) { panelInReach = aim.entity == lightPanel; }
+        if (panelInReach) {
+            if (wasKeyPressed("e")) { toggleDisplayLighting(); }
+        }
+    }
+
+    Void updateAimSettings() {
+        Int previousSensitivity = mouseSensitivityPercent;
+        Bool previouslyInverted = invertMouseY;
+        if (wasKeyPressed("0")) {
+            mouseSensitivityPercent = 100;
+            invertMouseY = false;
+        } else {
+            if (wasKeyPressed("1")) { mouseSensitivityPercent = mouseSensitivityPercent - 25; }
+            if (wasKeyPressed("2")) { mouseSensitivityPercent = mouseSensitivityPercent + 25; }
+            if (mouseSensitivityPercent < 25) { mouseSensitivityPercent = 25; }
+            if (mouseSensitivityPercent > 250) { mouseSensitivityPercent = 250; }
+            if (wasKeyPressed("3")) { invertMouseY = !invertMouseY; }
+        }
+        if (mouseSensitivityPercent != previousSensitivity) { aimSettingsChanged = true; }
+        if (invertMouseY != previouslyInverted) { aimSettingsChanged = true; }
+    }
+
+    Void toggleDisplayLighting() {
+        displayLightsOn = !displayLightsOn;
+        attendantWaving = playAnimation3D(attendant, "greet", false, 0.2);
+        PointLight3DView cool = pointLight3D(coolLight);
+        PointLight3DView warm = pointLight3D(warmLight);
+        cool.enabled = displayLightsOn;
+        warm.enabled = displayLightsOn;
+        Mesh3DView panel = mesh3D(lightPanel);
+        if (displayLightsOn) { panel.tint = "#62edd5"; }
+        else { panel.tint = "#ffae59"; }
+    }
+
+    Void onDraw(canvas: Canvas, alpha: Float) {
+        if (paused) {
+            drawPauseMenu(canvas);
+        } else {
+            drawGameplayHud(canvas);
+        }
+    }
+
+    Void drawPauseMenu(canvas: Canvas) {
+        Float width = 32.0;
+        if (canvas.mediaWidth() < 36.0) { width = canvas.mediaWidth() - 4.0; }
+        Float remainingWidth = canvas.mediaWidth() - width;
+        Float x = remainingWidth * 0.5;
+        Float y = canvas.mediaHeight() * 0.5 - 2.5;
+        if (y < 0.0) { y = 0.0; }
+        canvas.drawRect(x, y, width, 5.0, "#111b29");
+        canvas.drawFrameRect(x, y, width, 5.0, "cyan");
+        canvas.drawText("PAUSED", x + 2.0, y + 0.5, "cyan");
+        canvas.drawText("Esc / Enter   Resume", x + 2.0, y + 2.0, "white");
+        canvas.drawText("Q             Quit", x + 2.0, y + 3.0, "white");
+        drawAimSettings(canvas, 2.0, 1.0);
+    }
+
+    Void drawGameplayHud(canvas: Canvas) {
+        canvas.drawText("MOTOR HALL", 2.0, 1.0, "white");
+        canvas.drawText("WASD move | Arrows look | Space jump | Shift sprint", 2.0, 2.0, "white");
+        if (controlsEnabled) {
+            canvas.drawText("Mouse captured | P releases | Esc pauses", 2.0, 3.0, "cyan");
+        } else {
+            if (captureNeedsPointer) {
+                canvas.drawText("Mouse capture unavailable. Hover inside and retry P, or use arrows.", 2.0, 3.0, "cyan");
+            } else {
+                canvas.drawText("Hover inside and press P for mouse look | Esc pauses", 2.0, 3.0, "cyan");
+            }
+        }
+        Float centerX = canvas.mediaWidth() * 0.5;
+        Float centerY = canvas.mediaHeight() * 0.5;
+        String reticleColor = "white";
+        if (panelInReach) {
+            reticleColor = "#62edd5";
+            if (displayLightsOn) {
+                canvas.drawText("[E] Turn display lights off", centerX - 11.0, centerY + 1.0, reticleColor);
+            } else {
+                canvas.drawText("[E] Turn display lights on", centerX - 11.0, centerY + 1.0, reticleColor);
+            }
+        } else {
+            canvas.drawText("Use the lighting panel to the right of the entrance", 2.0, 4.0, "white");
+        }
+        drawAimSettings(canvas, 2.0, 5.0);
+        canvas.drawLine(centerX - 0.6, centerY, centerX + 0.6, centerY, reticleColor);
+        canvas.drawLine(centerX, centerY - 0.24, centerX, centerY + 0.24, reticleColor);
+    }
+
+    Void drawAimSettings(canvas: Canvas, x: Float, y: Float) {
+        String invertStatus = "off";
+        if (invertMouseY) { invertStatus = "on"; }
+        String settings = "Aim " + mouseSensitivityPercent + "% | 1 slower | 2 faster | 3 invert Y: ";
+        canvas.drawText(settings + invertStatus + " | 0 reset", x, y, "white");
+    }
+}
+
+Void main() {
+    InteractiveScene3D scene = InteractiveScene3D();
+    scene.aimSettingsPath = "motor_hall_aim.cfg";
+    scene.run();
+}
+
+
+

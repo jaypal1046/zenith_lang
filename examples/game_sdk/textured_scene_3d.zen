@@ -1,0 +1,29 @@
+import std.io;
+
+class TexturedScene3D() implements Scene {
+    EntityId car;
+    EntityId camera;
+
+    Void onLoad() {
+        name = "Engine Textured Scene 3D";
+        clearColor = "#172332";
+        autoRenderWorld2D = false;
+        autoRenderWorld3D = true;
+        autoSimulatePhysics = false;
+        drawEntityNames = false;
+        car = spawnMesh("Car", "examples/assets/city_car/car.obj", "", 0.0, 0.0, 0.0);
+        Mesh3DView surface = mesh3D(car);
+        surface.texturePath = "examples/assets/city_car/car.bmp";
+        camera = spawnCamera3D("MainCamera", 0.0, 1.0, 7.0, 55.0, true);
+    }
+
+    Void onFrame(dt: Float) {
+        Transform3DView carTransform = transform3D(car);
+        carTransform.rotationY = carTransform.rotationY + dt * 0.5;
+    }
+}
+
+Void main() {
+    TexturedScene3D scene = TexturedScene3D();
+    scene.run();
+}

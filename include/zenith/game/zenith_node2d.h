@@ -2,6 +2,7 @@
 #define ZENITH_NODE2D_H
 
 #include "zenith_window.h"
+#include "zenith_spatial.h"
 #include <vector>
 #include <memory>
 #include <cmath>

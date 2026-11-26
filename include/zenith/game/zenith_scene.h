@@ -3,11 +3,15 @@
 
 #include "zenith_physics.h"
 #include "zenith_world.h"
+#include "zenith_async_tasks.h"
+#include "zenith_aim_settings3d.h"
+#include "zenith_world_renderer3d.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -339,6 +343,8 @@ struct AudioListener3DView {
 };
 
 struct Mesh3DView {
+    FieldRef<std::string> texturePath;
+    FieldRef<std::string> tint;
     FieldRef<std::string> meshPath;
     FieldRef<std::string> shaderPath;
     FieldRef<std::string> materialPath;
@@ -449,6 +455,7 @@ public:
     int maxFixedStepsPerFrame = 8;
     bool autoSimulatePhysics = true;
     bool autoRenderWorld2D = true;
+    bool autoRenderWorld3D = false;
     bool drawEntityNames = true;
     bool debugDrawGrid2D = false;
     bool debugDrawColliders2D = false;
@@ -472,15 +479,16 @@ public:
         onLoad();
     }
 
+    void notifyFocusChanged(bool focused) {load();onFocusChanged(focused);}
+    void notifyShutdown() {if(loaded) onShutdown();}
+
     void updateFrame(float frameDt) {
         load();
 
-        if (frameDt < 0.0f) {
+        if (!std::isfinite(frameDt) || frameDt < 0.0f) {
             frameDt = 0.0f;
         }
-        if (frameDt > maxFrameDelta) {
-            frameDt = maxFrameDelta;
-        }
+        frameDt = std::min(frameDt, std::isfinite(maxFrameDelta) ? std::max(0.0f, maxFrameDelta) : 0.0f);
 
         ++frameCount;
         lastFrameDelta = frameDt;
@@ -488,26 +496,36 @@ public:
 
         onFrame(frameDt);
 
-        if (paused || fixedDeltaTime <= 0.0f) {
+        if (!paused && frameDt > 0.0f) {
+            world.forEachMesh3D([frameDt](EntityId, MeshRenderer3D& mesh) {
+                if (mesh.animator) mesh.animator->update(frameDt);
+            });
+        }
+
+        if (paused || !std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f || maxFixedStepsPerFrame <= 0) {
             return;
         }
 
         accumulator += frameDt;
 
-        while (accumulator + 0.000001f >= fixedDeltaTime && lastFixedStepsThisFrame < maxFixedStepsPerFrame) {
-            simulateFixedStep(fixedDeltaTime);
-            accumulator -= fixedDeltaTime;
+        const float stepDt = fixedDeltaTime;
+        while (!paused && accumulator + std::min(0.000001f, stepDt * 0.0001f) >= stepDt && lastFixedStepsThisFrame < maxFixedStepsPerFrame) {
+            simulateFixedStep(stepDt);
+            accumulator = std::max(0.0f, accumulator - stepDt);
             ++lastFixedStepsThisFrame;
             ++fixedStepCount;
         }
 
-        if (lastFixedStepsThisFrame == maxFixedStepsPerFrame && accumulator >= fixedDeltaTime) {
-            accumulator = std::fmod(accumulator, fixedDeltaTime);
+        if (lastFixedStepsThisFrame == maxFixedStepsPerFrame && accumulator >= stepDt) {
+            accumulator = std::fmod(accumulator, stepDt);
             ++droppedStepFrames;
         }
     }
 
     void simulateFixedStep(float dt) {
+        if (!std::isfinite(dt) || dt <= 0.0f) {
+            return;
+        }
         load();
         onFixedUpdate(dt);
 
@@ -528,6 +546,111 @@ public:
     }
 
     virtual void triggerCallback(std::string name, std::string val = "") {}
+    virtual bool acceptsAsyncCallback(const std::string&) const {return false;}
+
+    void attachAsyncTasks(zenith::AsyncTasks& tasks,zenith::WorldRenderer3D& renderer) {
+        if(asyncTasks && &tasks!=asyncTasks) throw std::logic_error("Scene already belongs to an async task host");
+        asyncTasks=&tasks;
+        asyncRenderer=&renderer;
+    }
+
+    void detachAsyncTasks(zenith::AsyncTasks& tasks) {
+        if(asyncTasks!=&tasks) return;
+        for(auto& entry:asyncControls) entry.second.cancel();
+        asyncControls.clear();asyncTasks=nullptr;asyncRenderer=nullptr;
+    }
+
+    int startAsyncTask(std::function<std::string(std::string)> work, std::string input,
+                       std::string success, std::string failure, int timeoutMs) {
+        if(!work) throw std::invalid_argument("Invalid async worker");
+        return queueAsyncTask([work=std::move(work),input=std::move(input)]() mutable {return work(std::move(input));},
+                              std::move(success),std::move(failure),timeoutMs);
+    }
+
+    int awaitFuture(zenith::stdlib::Future<std::string> future,std::string success,std::string failure,int timeoutMs) {
+        return queueAsyncTask(std::move(future),std::move(success),std::move(failure),timeoutMs);
+    }
+
+    int readFileAsync(std::string path,std::string success,std::string failure,int maxBytes,int timeoutMs) {
+        return queueAsyncTask([path=std::move(path),maxBytes](zenith::TaskControl control) {
+            return zenith::readFileBounded(path,maxBytes,control);
+        },std::move(success),std::move(failure),timeoutMs);
+    }
+
+    int loadMeshAsync(std::string path,std::string success,std::string failure,int maxBytes,int timeoutMs) {
+        path=resource::normalizeAssetPath(path);
+        auto& resources=resource::ResourceManager::getInstance();
+        resource::ImportedAssetMetadata metadata;
+        auto record=resources.importedMetadata.find(path);
+        if(record!=resources.importedMetadata.end()) metadata=record->second;
+        if(metadata.sourcePath.empty()) metadata.sourcePath=path;
+        if(metadata.importedPath.empty()) metadata.importedPath=path;
+        std::shared_ptr<resource::MeshAsset> cached;
+        auto found=resources.meshes.find(path);
+        if(found!=resources.meshes.end()) cached=found->second;
+        auto prepared=std::make_pair(std::move(cached),std::move(metadata));
+        return queueAsyncTask([path,maxBytes,prepared=std::move(prepared)](zenith::TaskControl control) mutable {
+            if(path.empty() || path.find('\0')!=std::string::npos) throw std::invalid_argument("Invalid mesh path");
+            if(maxBytes<=0 || maxBytes>32*1024*1024) throw std::invalid_argument("Mesh file limit must be between 1 byte and 32 MiB");
+            if(resource::assetLowercase(std::filesystem::u8path(path).extension().string())!=".obj")
+                throw std::invalid_argument("Async mesh loading supports OBJ only");
+            if(prepared.first) return std::move(prepared);
+            auto bytes=zenith::readFileBounded(path,maxBytes,control);
+            std::istringstream input(bytes);
+            auto mesh=std::make_shared<resource::MeshAsset>(path);
+            std::string error;
+            if(!zenith::parseObjMesh(input,path,mesh->geometry,error,[control] {control.throwIfStopped();}))
+                throw std::runtime_error(error);
+            control.throwIfStopped();
+            if(prepared.second.sourcePath==path) prepared.second.sourceBytes=bytes.size();
+            else if(prepared.second.sourceBytes==0) prepared.second.sourceBytes=resource::assetFileSizeBytes(prepared.second.sourcePath);
+            prepared.second.sourceTimestamp=resource::assetFileTimestamp(prepared.second.sourcePath);
+            prepared.second.importedTimestamp=resource::assetFileTimestamp(prepared.second.importedPath);
+            prepared.first=std::move(mesh);
+            return std::move(prepared);
+        },[](auto prepared) {
+            return resource::ResourceManager::getInstance().publishDecodedMesh(std::move(prepared))->path;
+        },std::move(success),std::move(failure),timeoutMs);
+    }
+
+    int preloadTexture3DAsync(std::string path,std::string success,std::string failure,int maxBytes,int timeoutMs) {
+        path=resource::normalizeAssetPath(path);
+        const bool cached=asyncRenderer && asyncRenderer->hasTexture(path);
+        return queueAsyncTask([path,maxBytes,cached](zenith::TaskControl control) {
+            if(path.empty() || path.find('\0')!=std::string::npos) throw std::invalid_argument("Invalid texture path");
+            if(maxBytes<=0 || maxBytes>32*1024*1024) throw std::invalid_argument("Texture file limit must be between 1 byte and 32 MiB");
+            if(resource::assetLowercase(std::filesystem::u8path(path).extension().string())!=".bmp")
+                throw std::invalid_argument("Async 3D textures support BMP only");
+            if(cached) return zenith::DecodedBMP{};
+            auto bytes=zenith::readFileBounded(path,maxBytes,control);
+            std::istringstream input(bytes);
+            std::string error;
+            auto image=zenith::TextureManager::decodeBMP(input,path,error,[control] {control.throwIfStopped();});
+            if(!image.width) throw std::runtime_error(error);
+            return image;
+        },[this,path,cached](zenith::DecodedBMP image) {
+            if(!asyncRenderer) throw std::logic_error("Texture preload requires a SceneGame renderer");
+            if(cached && !asyncRenderer->hasTexture(path)) throw std::runtime_error("Texture cache changed while loading; retry: "+path);
+            asyncRenderer->cacheTexture(path,image);
+            return path;
+        },std::move(success),std::move(failure),timeoutMs);
+    }
+
+    bool setTexture3DMemoryBudget(int bytes) {
+        return asyncRenderer && bytes>=0 && asyncRenderer->setTextureMemoryBudget(static_cast<size_t>(bytes));
+    }
+    int texture3DMemoryUsage() const {
+        return asyncRenderer ? static_cast<int>(std::min(asyncRenderer->textureMemoryUsage(),static_cast<size_t>(std::numeric_limits<int>::max()))) : 0;
+    }
+    int texture3DMemoryBudget() const {
+        return asyncRenderer ? static_cast<int>(std::min(asyncRenderer->textureMemoryBudget(),static_cast<size_t>(std::numeric_limits<int>::max()))) : 0;
+    }
+
+    bool cancelAsyncTask(int id) {
+        auto it=asyncControls.find(id);
+        if(it==asyncControls.end()) return false;
+        it->second.cancel();return true;
+    }
     virtual void triggerEntityCallback(std::string name, EntityId entity) {
         (void)name;
         (void)entity;
@@ -542,7 +665,7 @@ public:
     }
 
     float interpolationAlpha() const {
-        if (fixedDeltaTime <= 0.0f) {
+        if (!std::isfinite(fixedDeltaTime) || fixedDeltaTime <= 0.0f) {
             return 0.0f;
         }
 
@@ -2126,6 +2249,15 @@ public:
         }
     }
 
+    // Horizontal input relative to the camera's yaw, in radians.
+    void setCharacterMoveRelative3D(EntityId entity, float right, float forward, float yaw) {
+        if (!std::isfinite(right) || !std::isfinite(forward) || !std::isfinite(yaw)) return;
+        const float sine = std::sin(yaw);
+        const float cosine = std::cos(yaw);
+        setCharacterMove3D(entity, right * cosine - forward * sine, 0.0f,
+                           -right * sine - forward * cosine);
+    }
+
     void jumpCharacter3D(EntityId entity) {
         if (Character3DComponent* character = ensureCharacter3DViewComponent(entity)) {
             character->jumpQueued = true;
@@ -2186,6 +2318,42 @@ public:
             directionZ,
             maxDistance,
             static_cast<uint32_t>(layerMask));
+    }
+
+    RaycastHit3DResult raycastCamera3D(EntityId camera, float maxDistance, int layerMask) const {
+        if (!std::isfinite(maxDistance) || maxDistance <= 0.0f) return {};
+        const auto pose = world.cameraPose3D(camera);
+        if (!pose) return {};
+        return raycast3DMask(pose->position.x, pose->position.y, pose->position.z,
+                             pose->forward.x, pose->forward.y, pose->forward.z, maxDistance, layerMask);
+    }
+
+    bool bindAnimation3D(EntityId entity, const std::string& path) {
+        auto* mesh = world.getMeshRenderer3D(entity);
+        if (!mesh || !mesh->mesh || mesh->mesh->geometry.vertices.empty()) return false;
+        std::ifstream input(path);
+        if (!input) {
+            std::cerr << "Cannot open 3D animation: " << path << '\n';
+            return false;
+        }
+        std::string error;
+        auto rig = animation3d::load(input, mesh->mesh->geometry, error);
+        if (!rig) {
+            std::cerr << "Invalid 3D animation " << path << ": " << error << '\n';
+            return false;
+        }
+        mesh->animator.emplace(std::move(rig));
+        return true;
+    }
+
+    bool playAnimation3D(EntityId entity, const std::string& name, bool loop, float blendSeconds) {
+        auto* mesh = world.getMeshRenderer3D(entity);
+        return mesh && mesh->animator && mesh->animator->play(name, loop, blendSeconds);
+    }
+
+    bool animationPlaying3D(EntityId entity) const {
+        const auto* mesh = world.getMeshRenderer3D(entity);
+        return mesh && mesh->animator && mesh->animator->playing();
     }
 
     TextureHandleView loadTexture(std::string texturePath) {
@@ -3595,6 +3763,44 @@ public:
         return view;
     }
 
+    AimSettings3D loadAimSettings3D(const std::string& path) const {
+        return AimSettings3D::load(path);
+    }
+
+    bool saveAimSettings3D(const std::string& path, int sensitivityPercent, bool invertY) const {
+        return AimSettings3D{sensitivityPercent, invertY}.save(path);
+    }
+
+    // Mouse deltas are counts for this frame. Sensitivity is radians per count.
+    bool lookCamera3D(EntityId entity, float mouseX, float mouseY, float sensitivity, bool invertY) {
+        auto* transform = world.getTransform3D(entity);
+        if (!transform || !world.getCamera3D(entity) || !std::isfinite(mouseX) ||
+            !std::isfinite(mouseY) || !std::isfinite(sensitivity) || sensitivity < 0.0f) return false;
+
+        auto& rotation = transform->rotation;
+        if (!std::isfinite(rotation.x) || !std::isfinite(rotation.y)) return false;
+        constexpr double fullTurn = 6.283185307179586;
+        constexpr double pitchLimit = 1.553343034275; // 89 degrees
+        const double horizontal = static_cast<double>(mouseX) * sensitivity;
+        const double vertical = static_cast<double>(mouseY) * sensitivity;
+        rotation.y = static_cast<float>(std::remainder(rotation.y - horizontal, fullTurn));
+        rotation.x = static_cast<float>(std::clamp(rotation.x + (invertY ? vertical : -vertical),
+                                                   -pitchLimit, pitchLimit));
+        return true;
+    }
+
+    bool moveCamera3DLocal(EntityId entity,float right,float up,float forward) {
+        auto* transform=world.getTransform3D(entity);
+        if(!transform || !world.getCamera3D(entity) || !std::isfinite(right) || !std::isfinite(up) || !std::isfinite(forward)) return false;
+        const auto& r=transform->rotation;
+        physics::Vec3 move{right,up,-forward};
+        move={move.x,move.y*std::cos(r.x)-move.z*std::sin(r.x),move.y*std::sin(r.x)+move.z*std::cos(r.x)};
+        move={move.x*std::cos(r.y)+move.z*std::sin(r.y),move.y,-move.x*std::sin(r.y)+move.z*std::cos(r.y)};
+        move={move.x*std::cos(r.z)-move.y*std::sin(r.z),move.x*std::sin(r.z)+move.y*std::cos(r.z),move.z};
+        transform->position+=move;
+        return true;
+    }
+
     Camera3DView camera3D(EntityId entity) {
         Camera3DView view;
 
@@ -4122,6 +4328,17 @@ public:
 
     Mesh3DView mesh3D(EntityId entity) {
         Mesh3DView view;
+        view.tint = FieldRef<std::string>(
+            [this, entity]() {
+                const auto* mesh = world.getMeshRenderer3D(entity);
+                return mesh ? mesh->tint : std::string("white");
+            },
+            [this, entity](const std::string& value) {
+                if (auto* mesh = ensureMesh3DViewComponent(entity)) mesh->tint = value;
+            });
+        view.texturePath = FieldRef<std::string>(
+            [this,entity]() {const auto* mesh=world.getMeshRenderer3D(entity);return mesh ? mesh->texturePath : std::string();},
+            [this,entity](const std::string& value) {if(auto* mesh=ensureMesh3DViewComponent(entity)) mesh->texturePath=value;});
 
         view.meshPath = FieldRef<std::string>(
             [this, entity]() {
@@ -4876,6 +5093,8 @@ public:
 
 protected:
     virtual void onLoad() {}
+    virtual void onFocusChanged(bool focused) {}
+    virtual void onShutdown() {}
     virtual void onFrame(float dt) {}
     virtual void onFixedUpdate(float dt) {}
     virtual void onPostPhysics(float dt) {}
@@ -5447,6 +5666,7 @@ private:
     }
 
     void assignMeshBinding(MeshRenderer3D& mesh, const std::string& meshPath) {
+        mesh.animator.reset();
         if (meshPath.empty()) {
             mesh.mesh.reset();
             mesh.meshHandle = resource::AssetHandle{};
@@ -5458,6 +5678,7 @@ private:
     }
 
     void assignMeshBinding(MeshRenderer3D& mesh, const MeshHandleView& meshHandle) {
+        mesh.animator.reset();
         const resource::AssetHandle requested = makeAssetHandle(meshHandle);
         if (requested.id == 0 && requested.path.empty()) {
             mesh.mesh.reset();
@@ -6073,7 +6294,48 @@ private:
         return depth;
     }
 
+    template<class Work>
+    int queueAsyncTask(Work work,std::string success,std::string failure,int timeoutMs) {
+        return queueAsyncTask(std::move(work),[](std::string result) {return result;},
+                              std::move(success),std::move(failure),timeoutMs);
+    }
+
+    template<class Work,class Commit>
+    int queueAsyncTask(Work work,Commit commit,std::string success,std::string failure,int timeoutMs) {
+        if(!asyncTasks) throw std::logic_error("Async scene tasks require a SceneGame host");
+        if(timeoutMs < -1) throw std::invalid_argument("Invalid timeout; use -1 for no deadline");
+        if(!acceptsAsyncCallback(success) || !acceptsAsyncCallback(failure))
+            throw std::invalid_argument("Async callbacks must name Void methods taking one String");
+        if(nextAsyncTaskId==std::numeric_limits<int>::max()) throw std::overflow_error("Scene task IDs exhausted");
+        const int id=nextAsyncTaskId++;
+        auto deadline=std::chrono::steady_clock::time_point::max();
+        if(timeoutMs>=0) deadline=std::chrono::steady_clock::now()+std::chrono::milliseconds(timeoutMs);
+        auto reportFailure=[this,id,failure=std::move(failure)](std::exception_ptr error) {
+                asyncControls.erase(id);
+                std::string message="Unknown async task error";
+                try {std::rethrow_exception(error);} catch(const std::exception& e) {message=e.what();} catch(...) {}
+                triggerCallback(failure,std::move(message));
+        };
+        auto onSuccess=[this,id,success=std::move(success),commit=std::move(commit),reportFailure](auto result) mutable {
+                asyncControls.erase(id);
+                std::string value;
+                try {value=commit(std::move(result));} catch(...) {reportFailure(std::current_exception());return;}
+                triggerCallback(success,std::move(value));
+            };
+        auto control=[&] {
+            if constexpr(std::is_same_v<std::decay_t<Work>,zenith::stdlib::Future<std::string>>)
+                return asyncTasks->observe(std::move(work),std::move(onSuccess),reportFailure,deadline);
+            else return asyncTasks->submit(std::move(work),std::move(onSuccess),reportFailure,deadline);
+        }();
+        asyncControls.emplace(id,std::move(control));
+        return id;
+    }
+
     bool loaded = false;
+    zenith::AsyncTasks* asyncTasks=nullptr;
+    zenith::WorldRenderer3D* asyncRenderer=nullptr;
+    std::unordered_map<int,zenith::TaskControl> asyncControls;
+    int nextAsyncTaskId=1;
     float accumulator = 0.0f;
     float lastFrameDelta = 0.0f;
     uint64_t frameCount = 0;

@@ -191,6 +191,14 @@ def main():
         success = True
         dest_cpp = os.path.join(lang_sandbox, "main.cpp")
         transpile_cmd = [zenith_exe, dest_main, "-target", "cpp", "-o", dest_cpp]
+        if test_file.endswith("_compile_error.zen"):
+            if run_cmd(transpile_cmd, cwd=root_dir).returncode != 0:
+                passed_lang += 1
+                print("  [PASS] Compiler rejected invalid program")
+            else:
+                failed_lang += 1
+                print("  [FAIL] Compiler accepted invalid program")
+            continue
         if run_cmd(transpile_cmd, cwd=root_dir).returncode != 0:
             success = False
             print(f"  [FAIL] Package transpile for {test_file}")

@@ -1,0 +1,7 @@
+class WorkerScene() implements Scene {
+    Void onLoad() {}
+    async String loadData() {
+        return "unsafe";
+    }
+}
+Void main() {}

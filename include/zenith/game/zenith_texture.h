@@ -2,9 +2,15 @@
 #define ZENITH_TEXTURE_H
 
 #include "zenith_window.h"
+#include "zenith_physics.h"
 #include <string>
 #include <vector>
 #include <iostream>
+#include <fstream>
+#include <cstdint>
+#include <functional>
+#include <filesystem>
+#include <stdexcept>
 
 namespace zenith {
 
@@ -25,8 +31,91 @@ struct SpriteRegion {
     float v1 = 1.0f;
 };
 
+struct DecodedBMP {
+    int width=0,height=0;
+    std::vector<unsigned char> pixels;
+};
+
 class TextureManager {
 public:
+    // shortcut: uncompressed 24-bit BMP, add a broader decoder when PNG/JPEG imports are required.
+    static DecodedBMP decodeBMP(std::istream& file,const std::string& path,std::string& error,
+                                const std::function<void()>& checkStopped={}) {
+        error.clear();
+        DecodedBMP image;
+        if(checkStopped) checkStopped();
+        unsigned char header[54]{};
+        if (!file.read(reinterpret_cast<char*>(header), sizeof(header))) {error="Cannot read BMP header: "+path;return image;}
+        auto u16 = [&](int i) {return static_cast<uint32_t>(header[i]) | (static_cast<uint32_t>(header[i+1])<<8);};
+        auto u32 = [&](int i) {return u16(i) | (u16(i+2)<<16);};
+        const uint32_t w=u32(18),rawHeight=u32(22),offset=u32(10);
+        const bool topDown=(rawHeight & 0x80000000u)!=0;
+        const uint32_t h=topDown ? (~rawHeight+1) : rawHeight;
+        if (header[0]!='B' || header[1]!='M' || u32(14)!=40 || u16(26)!=1 || u16(28)!=24 || u32(30)!=0 ||
+            w==0 || h==0 || w>4096 || h>4096 || offset<54) {error="Unsupported BMP (requires 24-bit RGB, at most 4096x4096): "+path;return image;}
+        const size_t stride=(static_cast<size_t>(w)*3+3)&~size_t(3);
+        file.seekg(0,std::ios::end);
+        const auto fileBytes=file.tellg();
+        if (fileBytes<0 || static_cast<uint64_t>(fileBytes)<static_cast<uint64_t>(offset)+stride*h) {error="Truncated BMP pixels: "+path;return image;}
+        file.seekg(offset);
+        std::vector<unsigned char> source(stride*h);
+        image.pixels.resize(static_cast<size_t>(w)*h*3);
+        if (!file.read(reinterpret_cast<char*>(source.data()),static_cast<std::streamsize>(source.size()))) {error="Cannot read BMP pixels: "+path;return image;}
+        for (uint32_t y=0;y<h;++y) {
+            if(checkStopped) checkStopped();
+            for(uint32_t x=0;x<w;++x) {
+            size_t from=(topDown ? h-1-y : y)*stride+x*3,to=(static_cast<size_t>(y)*w+x)*3;
+            image.pixels[to]=source[from+2];image.pixels[to+1]=source[from+1];image.pixels[to+2]=source[from];
+            }
+        }
+        image.width=static_cast<int>(w);image.height=static_cast<int>(h);
+        return image;
+    }
+
+    static Texture2D uploadBMP(const DecodedBMP& image,const std::string& path,std::string& error) {
+        error.clear();
+        Texture2D texture;
+        const int w=image.width,h=image.height;
+        if(w<=0 || h<=0 || w>4096 || h>4096 || image.pixels.size()!=static_cast<size_t>(w)*h*3) {
+            error="Invalid decoded BMP data: "+path;return texture;
+        }
+        texture.path=path;
+#ifdef _WIN32
+        if (!wglGetCurrentContext()) {error="BMP upload requires a current OpenGL context";return texture;}
+        GLint previous=0,alignment=0;
+        glGetIntegerv(GL_TEXTURE_BINDING_2D,&previous);glGetIntegerv(GL_UNPACK_ALIGNMENT,&alignment);
+        glGenTextures(1,&texture.id);
+        if(!texture.id) {error="BMP GPU texture allocation failed: "+path;return texture;}
+        glBindTexture(GL_TEXTURE_2D,texture.id);
+        glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGB,w,h,0,GL_RGB,GL_UNSIGNED_BYTE,image.pixels.data());
+        const GLenum uploadError=glGetError();
+        glPixelStorei(GL_UNPACK_ALIGNMENT,alignment);glBindTexture(GL_TEXTURE_2D,previous);
+        if (uploadError!=GL_NO_ERROR || texture.id==0) {if(texture.id) glDeleteTextures(1,&texture.id);texture.id=0;error="BMP GPU upload failed: "+path;return texture;}
+        texture.width=w;texture.height=h;texture.channels=3;
+#else
+        error="BMP GPU upload is not supported by this backend";
+#endif
+        return texture;
+    }
+
+    static DecodedBMP decodeBMPFile(const std::string& path,std::string& error) {
+        try {
+            if(path.empty() || path.find('\0')!=std::string::npos) throw std::invalid_argument("Invalid BMP path");
+            std::ifstream file(std::filesystem::u8path(path),std::ios::binary);
+            return decodeBMP(file,path,error);
+        } catch(const std::exception& e) {error=e.what();return {};}
+    }
+
+    static Texture2D loadBMP(const std::string& path,std::string& error) {
+        try {
+            auto image=decodeBMPFile(path,error);
+            return image.width ? uploadBMP(image,path,error) : Texture2D{};
+        } catch(const std::exception& e) {error=e.what();return {};}
+    }
+
     static Texture2D createDummyProceduralTexture(int width, int height, const Color& fillColor) {
         Texture2D tex;
         tex.width = width;
@@ -97,6 +186,8 @@ public:
         Renderer2D::drawRect(x, y, width, height, tint);
 #endif
     }
+};
+
 struct BatchedVertex {
     float x, y;
     float u, v;
@@ -363,8 +454,8 @@ struct PostProcessingConfig {
 class SsaoAndAntiAliasingPipeline {
 public:
     PostProcessingConfig config;
-    std::vector<Vec3> ssaoKernel;
-    std::vector<Vec3> noiseTexture;
+    std::vector<physics::Vec3> ssaoKernel;
+    std::vector<physics::Vec3> noiseTexture;
 
     SsaoAndAntiAliasingPipeline() {
         generateKernel(64);
@@ -377,7 +468,7 @@ public:
             float rx = ((rand() % 2000) / 1000.0f) - 1.0f;
             float ry = ((rand() % 2000) / 1000.0f) - 1.0f;
             float rz = (rand() % 1000) / 1000.0f; // hemisphere +z
-            Vec3 sample(rx, ry, rz);
+            physics::Vec3 sample(rx, ry, rz);
             sample = sample.normalized();
 
             float scale = float(i) / float(size);
@@ -391,7 +482,7 @@ public:
         for (int i = 0; i < size; ++i) {
             float rx = ((rand() % 2000) / 1000.0f) - 1.0f;
             float ry = ((rand() % 2000) / 1000.0f) - 1.0f;
-            noiseTexture.push_back(Vec3(rx, ry, 0.0f).normalized());
+            noiseTexture.push_back(physics::Vec3(rx, ry, 0.0f).normalized());
         }
     }
 
@@ -481,9 +572,9 @@ public:
 struct BoneNode {
     std::string name;
     int parentIndex = -1;
-    Mat4 localTransform;
-    Mat4 offsetMatrix;
-    Mat4 globalTransform;
+    physics::Mat4 localTransform;
+    physics::Mat4 offsetMatrix;
+    physics::Mat4 globalTransform;
 };
 
 class Skeleton {
@@ -505,7 +596,7 @@ class AnimationBlendTree {
 public:
     float blendFactor = 0.0f; // 0.0 = clip A (Walk), 1.0 = clip B (Run)
 
-    Mat4 evaluateBlendedBoneTransform(const Mat4& transformA, const Mat4& transformB) const {
+    physics::Mat4 evaluateBlendedBoneTransform(const physics::Mat4& transformA, const physics::Mat4& transformB) const {
         float alpha = std::clamp(blendFactor, 0.0f, 1.0f);
         return transformA * (1.0f - alpha) + transformB * alpha;
     }
@@ -513,8 +604,8 @@ public:
 
 class TwoBoneIkSolver {
 public:
-    static bool solve(Vec2 rootPos, Vec2 targetPos, float lengthA, float lengthB, Vec2& outMidJointPos) {
-        Vec2 dir = targetPos - rootPos;
+    static bool solve(physics::Vec2 rootPos, physics::Vec2 targetPos, float lengthA, float lengthB, physics::Vec2& outMidJointPos) {
+        physics::Vec2 dir = targetPos - rootPos;
         float dist = std::sqrt(dir.x * dir.x + dir.y * dir.y);
         if (dist >= (lengthA + lengthB) || dist <= std::abs(lengthA - lengthB)) {
             dir = dir.normalized();
@@ -527,14 +618,14 @@ public:
         float baseAngle = std::atan2(dir.y, dir.x);
 
         float finalAngle = baseAngle + angleA;
-        outMidJointPos = Vec2(rootPos.x + std::cos(finalAngle) * lengthA, rootPos.y + std::sin(finalAngle) * lengthA);
+        outMidJointPos = physics::Vec2(rootPos.x + std::cos(finalAngle) * lengthA, rootPos.y + std::sin(finalAngle) * lengthA);
         return true;
     }
 };
 
 struct ParticlePhysicsParticle {
-    Vec3 position;
-    Vec3 velocity;
+    physics::Vec3 position;
+    physics::Vec3 velocity;
     float radius = 0.05f;
     float restitution = 0.6f;
     float lifetime = 2.0f;
@@ -564,8 +655,8 @@ public:
 };
 
 struct DecalInstance {
-    Vec3 position;
-    Vec3 scale = Vec3(1.0f, 1.0f, 1.0f);
+    physics::Vec3 position;
+    physics::Vec3 scale = physics::Vec3(1.0f, 1.0f, 1.0f);
     std::string textureMap;
     float lifetime = 10.0f;
     float fadeDuration = 1.0f;
@@ -580,8 +671,8 @@ class DecalManager {
 public:
     std::vector<DecalInstance> decals;
 
-    void spawnDecal(Vec3 pos, const std::string& texture) {
-        decals.push_back({pos, Vec3(1.0f, 1.0f, 1.0f), texture, 10.0f, 1.0f});
+    void spawnDecal(physics::Vec3 pos, const std::string& texture) {
+        decals.push_back({pos, physics::Vec3(1.0f, 1.0f, 1.0f), texture, 10.0f, 1.0f});
     }
 
     void update(float dt) {

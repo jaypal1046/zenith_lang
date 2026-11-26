@@ -63,6 +63,15 @@ Void main() {
 ---
 
 ## 5. ⚙️ Control & Source File Map
+
+### Async and optional-value safety
+
+`await` requires a `Future<T>`; ordinary values are rejected during semantic analysis. Native `await` currently blocks the calling thread, and generated async functions use detached threads. Do not await unfinished work on the engine thread or let an async method outlive its object. Cancellation, timeouts, engine-thread continuations, and structured task lifetimes remain unfinished.
+
+Native futures report an empty state with an exception. The executor drains accepted work during shutdown, rejects subsequent submissions, and creates at least one worker. `Channel<T>` supports bounded buffering: closing wakes waiting senders/receivers, rejects new sends, and allows queued values to drain. This is a C++ SDK primitive; it is not a language-level asynchronous stream API.
+
+Both SDK and standard-library `Option<T>` use optional storage: `None` does not construct `T`, and extracting an absent value throws. `SafeRef<T>` checks nullness only; it does not detect an object destroyed elsewhere. These helpers do not establish full compile-time null safety.
+
 | Component | Header File | Implementation File |
 | :--- | :--- | :--- |
 | **Lexer & Tokenizer** | [lexer.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/lexer.h) | [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/lexer.cpp) |

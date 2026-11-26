@@ -1,0 +1,3 @@
+Void main() {
+    Int value = await 42;
+}

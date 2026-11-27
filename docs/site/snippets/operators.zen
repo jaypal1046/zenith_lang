@@ -1,0 +1,40 @@
+import std.io;
+
+Void main() {
+    Int total = 10 + 3;
+    Int spent = 10 - 3;
+    Int product = 10 * 3;
+    Int quotient = 10 / 3;
+    Float fraction = 10.0 / 4.0;
+    Int multiple = quotient * 3;
+    Int remainder = 10 - multiple;
+    Int innerDifference = 3 - 2;
+    Int grouped = 10 - innerDifference;
+    Int negative = -spent;
+    Int negativeDividend = -5;
+    Int negativeQuotient = negativeDividend / 3;
+    Int negativeMultiple = negativeQuotient * 3;
+    Int negativeRemainder = negativeDividend - negativeMultiple;
+
+    println("Sum: " + String(total));
+    println("Difference: " + String(spent));
+    println("Product: " + String(product));
+    println("Integer quotient: " + String(quotient));
+    println("Fractional quotient: " + String(fraction));
+    println("Integer remainder: " + String(remainder));
+    println("Negative remainder: " + String(negativeRemainder));
+    println("Grouped subtraction: " + String(grouped));
+    println("Negated difference: " + String(negative));
+
+    Bool hasKey = true;
+    Bool doorOpen = false;
+    let both = hasKey && doorOpen;
+    let either = hasKey || doorOpen;
+
+    if (!both) {
+        println("AND result: false");
+    }
+    if (either) {
+        println("OR result: true");
+    }
+}

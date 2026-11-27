@@ -47,7 +47,7 @@ Secondary or maintenance-only areas:
 
 ## Quick Start
 
-After building the compiler, run `python scripts/build_docs.py` and open `build/docs-site/index.html` for the guided tutorials, language and API references, and playable examples. The [engine guide](docs/ENGINE_GUIDE.md) covers the native scene workflow in Markdown.
+After building the compiler, run `npm run docs` from the repository root and open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). This builds and serves the documentation using Python and Node.js. Use `npm run docs:serve` to serve an existing build. The [engine guide](docs/ENGINE_GUIDE.md) covers the native scene workflow in Markdown.
 
 To test the engine's Zenith-authored 3D path, build the compiler and run `examples\game_sdk\run_textured_scene_3d.bat`. The [textured scene example](examples/game_sdk/textured_scene_3d.zen) creates and animates a textured mesh through scene APIs; the runtime draws it automatically. Add `--check` to the launcher for GPU integration checks.
 
@@ -127,13 +127,15 @@ Create a game-oriented project:
 ```bash
 zenith create my_game
 cd my_game
-desktop/build.bat
+zenith run
 ```
 
-Run the gameplay harness:
+Watch for edits, build, and run the gameplay harness from the project root:
 
 ```bash
-tests/run_gameplay_harness.bat
+zenith dev
+zenith build
+zenith test
 ```
 
 Compile a Zenith source file directly:
@@ -188,10 +190,16 @@ zenith dev <file.zen> [-target cpp|web|wasm] [--profile debug|dev|release] [--fl
 Game/project workflow:
 
 ```bash
-zenith create <name|.> [--template=game|app|package]
-zenith run <desktop|windows|linux|mac|web|wasm|android|ios>
-zenith format [-w] <file.zen>
+zenith create <name|.> [--template game|app|package]
+zenith run [file.zen] [-d <device>]
+zenith dev [file.zen]
+zenith build [file.zen] [-d <device>]
+zenith test [file.zen|--sdk]
+zenith devtools
+zenith doctor
 ```
+
+Run `zenith run` from the project directory to build and launch on the current desktop. Use `-d web` to select the browser. Use `zenith dev` to rebuild on save and restart the native app. `zenith build` writes artifacts under `build/`, and `zenith test` runs the game's headless harness. From the SDK checkout on Windows, `zenith test --sdk --native` includes window, input, and GPU checks.
 
 Project creation defaults to the game template. Use `--template=app` for the application scaffold.
 

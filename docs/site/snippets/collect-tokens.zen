@@ -1,8 +1,4 @@
-@library("builtin")
-foreign "C" {
-    Float getAxis(String negativeKey, String positiveKey);
-    Bool wasKeyPressed(String key);
-}
+import std.input;
 
 class CollectTokens() implements Scene {
     EntityId player;

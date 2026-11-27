@@ -1,8 +1,41 @@
 <h2 id="variables-and-types">Variables and types</h2>
-<p>Zenith has explicit types such as <code>Int</code>, <code>Float</code>, <code>Bool</code>, and <code>String</code>. A declaration like <code>Int score = 0;</code> states its type. <code>let points = 10;</code> asks the compiler to infer it from the value.</p>
+<p>A variable names a value so you can read or update it later. Use an explicit type when you want the declaration to state what it stores. Use <code>let</code> when the initial value already makes the type clear.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Declaration</th><th scope="col">Type</th><th scope="col">Example use</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>Int score = 0;</code></th><td><code>Int</code></td><td>Whole numbers such as scores and item counts.</td></tr>
+    <tr><th scope="row"><code>Float speed = 2.5;</code></th><td><code>Float</code></td><td>Fractional values such as movement speed and elapsed seconds.</td></tr>
+    <tr><th scope="row"><code>Bool ready = false;</code></th><td><code>Bool</code></td><td>A true or false flag used in conditions.</td></tr>
+    <tr><th scope="row"><code>let playerName = "Nova";</code></th><td><code>String</code>, inferred</td><td>Text such as names and HUD labels.</td></tr>
+    <tr><th scope="row"><code>let points = 10;</code></th><td><code>Int</code>, inferred</td><td>An integer whose type comes from its initializer.</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Supply an initializer when declaring with <code>let</code>. Once the compiler infers a type, the variable keeps that type. An assignment like <code>points = 15;</code> changes the value. Assigning <code>"ten"</code> to the same integer produces a type error.</p>
+<p>Use a function-local variable for values calculated during a call. Use a <a href="classes.html">class field</a> for state shared by methods, such as a score that the scene updates each frame. Use a decimal literal such as <code>2.0</code> when you want <code>let</code> to infer <code>Float</code> from a number.</p>
+<p>Coming from C# <code>var</code>, C++ <code>auto</code>, or GDScript <code>:=</code>? Use <code>let</code> to infer the type of a Zenith local variable. Lua locals can hold different types over time. In Zenith, keep a numeric score in <code>Int</code> and use a separate <code>String</code> for its display text. See the <a href="compare-languages.html#compare-language-syntax">language syntax comparison</a>.</p>
+
+<h2 id="declare-and-update-variables">Declare and update variables</h2>
+<p>The program below adds pickup points to a score, updates the next pickup value, doubles the player's speed, and sets a flag based on the score. The variables are local to <code>main()</code>.</p>
+{{example:variables.zen}}
+<pre><code>Nova is ready
+Score: 10
+Next pickup: 15
+Speed: 5.000000</code></pre>
+<p>Run <a href="source/variables.zen" download>variables.zen</a> using the <a href="first-program.html#compile-and-run">native build steps</a>. Use <a href="types.html">types and collections</a> for a longer type reference and <a href="index.html#arithmetic-operators">operators</a> for calculations and comparisons.</p>
 
 <h2 id="functions">Functions</h2>
 <p>Write the return type before the function name and the parameter types after their names. In <code>Int addPoints(score: Int, points: Int)</code>, both inputs and the returned value are integers. Use <code>Void</code> for a function that returns no value.</p>
+
+<h2 id="boolean-conditions">Use Boolean conditions</h2>
+<p>Zenith requires a <code>Bool</code> condition in <code>if</code>. Lua treats zero as truthy, so translate a numeric condition according to the rule you intend. If a gate requires at least one token, test whether the count is positive. <a href="https://www.lua.org/manual/5.1/manual.html#2.5.3">Lua logical operators</a></p>
+<pre data-language="Zenith"><code>Int tokens = 3;
+Bool hasTokens = tokens &gt; 0;
+if (hasTokens) {
+    println("Gate ready");
+}</code></pre>
+<p>For a combined condition, compute each Boolean separately and store the result of AND or OR with <code>let</code> before branching. The <a href="index.html#logical-operators">logical operators</a> section shows a working example.</p>
 
 <h2 id="control-flow">Control flow</h2>
 <p>Use <code>if</code> to test a condition and <code>for</code> to repeat work. This program adds 10 points three times. Use the <a href="first-program.html#compile-and-run">first program build commands</a> with the <a href="source/language-basics.zen" download>downloaded example</a>.</p>
@@ -10,3 +43,4 @@
 <pre><code>Goal reached
 Score: 30</code></pre>
 <p>The expression <code>String(score)</code> converts the integer to text for the final message.</p>
+<p>Continue with <a href="index.html#operators">operators and loops</a> for arithmetic, Boolean expressions, compound assignment, <code>continue</code>, and <code>break</code>.</p>

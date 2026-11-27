@@ -17,6 +17,9 @@
 #include <atomic>
 #include <iomanip>
 #include <cstring>
+#include <cerrno>
+#include <csignal>
+#include <cstdint>
 
 // ── Zenith project headers ────────────────────────────────────────────────────
 // IMPORTANT: These MUST be included before any Windows SDK headers.
@@ -48,6 +51,7 @@
   #include <unistd.h>
   #include <signal.h>
   #include <sys/types.h>
+  #include <sys/wait.h>
   #include <fcntl.h>
   #include <sys/socket.h>
   #include <netinet/in.h>
@@ -646,9 +650,23 @@ bool installDart() {
     return true;
 }
 
+static std::filesystem::path findProjectEntry(const std::filesystem::path& root = {}) {
+    for (const auto* candidate : {"lib/main.zen", "src/main.zen", "main.zen"}) {
+        const auto entry = root / candidate;
+        if (std::filesystem::is_regular_file(entry)) return entry;
+    }
+    return {};
+}
+
 int runCreateProject(const std::string& project_name, const std::string& template_type, const std::string& argv0) {
     namespace fs = std::filesystem;
     fs::path project_path = (project_name == ".") ? fs::current_path() : fs::absolute(project_name);
+
+    if (!findProjectEntry(project_path).empty() || fs::exists(project_path / "zenith.yaml") ||
+        fs::exists(project_path / "zenith.json")) {
+        std::cerr << "Error: A Zenith project already exists in " << project_path.string() << ".\n";
+        return 1;
+    }
     
     std::cout << "Creating new Zenith project (" << template_type << ") in: " << project_path.string() << "\n";
     
@@ -2494,7 +2512,8 @@ if %errorlevel% equ 0 (
         std::cout << "    main.zen - App source entrypoint (edit this!)\n";
         std::cout << "===================================================\n";
         std::cout << "To compile and run your application:\n";
-        std::cout << "  zenith run <desktop|windows|linux|mac|web|wasm|android|ios>\n";
+        std::cout << "  zenith run\n";
+        std::cout << "  zenith run -d web\n";
         std::cout << "===================================================\n";
     } else if (template_type == "game") {
         std::cout << "   Zenith Game Bootstrapped Successfully!\n";
@@ -2508,9 +2527,10 @@ if %errorlevel% equ 0 (
         std::cout << "  tests/     - Gameplay harness sample and runner scripts\n";
         std::cout << "===================================================\n";
         std::cout << "To iterate on the game quickly:\n";
-        std::cout << "  desktop/build.bat   (or desktop/build.sh)\n";
+        std::cout << "  zenith run\n";
+        std::cout << "  zenith dev\n";
         std::cout << "To run the gameplay harness:\n";
-        std::cout << "  tests/run_gameplay_harness.bat   (or .sh)\n";
+        std::cout << "  zenith test\n";
         std::cout << "===================================================\n";
     } else {
         std::cout << "   Zenith Package Bootstrapped Successfully!\n";
@@ -2521,7 +2541,7 @@ if %errorlevel% equ 0 (
         std::cout << "    main.zen - Package entrypoint & tests (edit this!)\n";
         std::cout << "===================================================\n";
         std::cout << "To build and run package tests:\n";
-        std::cout << "  build.bat  (or compile directly with zenith)\n";
+        std::cout << "  zenith test lib/main.zen\n";
         std::cout << "===================================================\n";
     }
     
@@ -2547,19 +2567,6 @@ static std::string nativeCompilerFlagsForProfile(const std::string& profile) {
         return "-O3 -DNDEBUG";
     }
     return "-O1 -g";
-}
-
-static std::string normalizeDevFlow(std::string flow, const std::string& target) {
-    for (char& c : flow) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    }
-    if (target != "cpp") {
-        return "transpile";
-    }
-    if (flow == "native" || flow == "transpile") {
-        return flow;
-    }
-    return "native";
 }
 
 bool compileProject(const std::string& filename, const std::string& target, const std::string& out_filename_override = "", const std::string& profile = "dev") {
@@ -2595,6 +2602,18 @@ bool compileProject(const std::string& filename, const std::string& target, cons
     std::set<std::string> loaded_files;
     loaded_files.insert(filename);
     resolveImports(ast.get(), loaded_files, getDirectory(filename));
+
+    if (target == "wasm") {
+        for (const auto& statement : ast->statements) {
+            const auto* module = dynamic_cast<const ImportNode*>(statement.get());
+            if (module && module->kind == ImportNode::ImportKind::Module &&
+                (module->module_name == "std.input" || module->module_name == "std.game")) {
+                std::cerr << "Error: " << module->module_name
+                          << " has no WebAssembly runtime. Use the cpp or web target.\n";
+                return false;
+            }
+        }
+    }
 
     std::cout << "3. Running Semantic Analysis...\n";
     SemanticAnalyzer analyzer;
@@ -2672,20 +2691,190 @@ bool compileProject(const std::string& filename, const std::string& target, cons
     return true;
 }
 
-int runPlatformProject(const std::string& platform, const std::string& argv0) {
-    namespace fs = std::filesystem;
+class NativeProcess {
+public:
+    ~NativeProcess() { stop(); }
+    NativeProcess() = default;
+    NativeProcess(const NativeProcess&) = delete;
+    NativeProcess& operator=(const NativeProcess&) = delete;
 
-    // Locate entry point: lib/main.zen, src/main.zen, or main.zen
-    std::string entry_file = "";
-    if (fs::exists("lib/main.zen"))      entry_file = "lib/main.zen";
-    else if (fs::exists("src/main.zen")) entry_file = "src/main.zen";
-    else if (fs::exists("main.zen"))     entry_file = "main.zen";
-    else {
-        std::cerr << "\n  Error: No Zenith entry point found.\n";
-        std::cerr << "  Looked for: lib/main.zen, src/main.zen, main.zen\n";
-        std::cerr << "  Run 'zenith create <name>' to scaffold a project.\n\n";
+    bool start(const std::vector<std::filesystem::path>& arguments);
+    int wait();
+    void stop();
+
+private:
+#ifdef _WIN32
+    HANDLE handle = nullptr;
+#else
+    pid_t child = -1;
+#endif
+};
+
+// Pass arguments directly so paths survive the build and launch steps.
+bool NativeProcess::start(const std::vector<std::filesystem::path>& arguments) {
+#ifdef _WIN32
+    std::wstring command_line;
+    for (const auto& argument : arguments) {
+        if (!command_line.empty()) command_line += L' ';
+        command_line += L'"' + argument.wstring() + L'"';
+    }
+
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    if (!CreateProcessW(nullptr, command_line.data(), nullptr, nullptr, TRUE, 0,
+                        nullptr, nullptr, &startup, &process)) {
+        std::cerr << "Error: Could not start " << arguments.front().string()
+                  << " (Windows error " << GetLastError() << ").\n";
+        return false;
+    }
+
+    CloseHandle(process.hThread);
+    handle = process.hProcess;
+#else
+    std::vector<std::string> strings;
+    for (const auto& argument : arguments) strings.push_back(argument.string());
+    std::vector<char*> argv;
+    for (auto& argument : strings) argv.push_back(argument.data());
+    argv.push_back(nullptr);
+
+    child = fork();
+    if (child == 0) {
+        execvp(argv.front(), argv.data());
+        perror(argv.front());
+        _exit(127);
+    }
+    if (child < 0) {
+        perror("fork");
+        return false;
+    }
+#endif
+    return true;
+}
+
+int NativeProcess::wait() {
+#ifdef _WIN32
+    DWORD code = 1;
+    if (WaitForSingleObject(handle, INFINITE) == WAIT_OBJECT_0) {
+        GetExitCodeProcess(handle, &code);
+    }
+    CloseHandle(handle);
+    handle = nullptr;
+    return static_cast<int>(code);
+#else
+    int status = 0;
+    pid_t waited;
+    do {
+        waited = waitpid(child, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    child = -1;
+    if (waited < 0) {
+        perror("waitpid");
         return 1;
     }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+#endif
+}
+
+void NativeProcess::stop() {
+#ifdef _WIN32
+    if (!handle) return;
+    if (WaitForSingleObject(handle, 0) == WAIT_TIMEOUT) TerminateProcess(handle, 1);
+#else
+    if (child < 0) return;
+    // The PID belongs to this child until wait() reaps it.
+    kill(child, SIGKILL);
+#endif
+    wait();
+}
+
+static int runNativeCommand(const std::vector<std::filesystem::path>& arguments) {
+    NativeProcess process;
+    return process.start(arguments) ? process.wait() : 1;
+}
+
+static std::filesystem::path findZenithExecutable(const char* argv0) {
+    namespace fs = std::filesystem;
+    fs::path executable = argv0;
+#ifdef _WIN32
+    std::wstring module_path(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, module_path.data(), module_path.size());
+    if (length > 0 && length < module_path.size()) {
+        module_path.resize(length);
+        executable = module_path;
+    }
+#else
+    if (!executable.has_parent_path()) {
+        const char* path = std::getenv("PATH");
+        std::istringstream directories(path ? path : "");
+        std::string directory;
+        while (std::getline(directories, directory, ':')) {
+            const fs::path candidate = fs::path(directory) / executable;
+            if (fs::is_regular_file(candidate) && access(candidate.c_str(), X_OK) == 0) {
+                executable = candidate;
+                break;
+            }
+        }
+    }
+#endif
+    std::error_code error;
+    const fs::path binary = fs::canonical(executable, error);
+    return error ? executable : binary;
+}
+
+static std::filesystem::path findRunIncludeDirectory(const char* argv0) {
+    namespace fs = std::filesystem;
+    const fs::path bin = findZenithExecutable(argv0).parent_path();
+    for (const fs::path& directory : {fs::path("include"), bin / "include", bin.parent_path() / "include"}) {
+        if (fs::is_regular_file(directory / "zenith_runtime.h")) return directory;
+    }
+    return {};
+}
+
+static const char* nativeCompiler() {
+#if defined(_WIN32)
+    return "g++.exe";
+#elif defined(__APPLE__)
+    return "clang++";
+#else
+    return "g++";
+#endif
+}
+
+static int buildNative(const std::filesystem::path& source, const std::filesystem::path& executable,
+                       const char* argv0, const std::string& flags = "-O2") {
+    const auto include_dir = findRunIncludeDirectory(argv0);
+    if (include_dir.empty()) {
+        std::cerr << "Error: Zenith SDK headers not found. Keep the SDK include folder alongside the compiler or in the project.\n";
+        return 1;
+    }
+    std::vector<std::filesystem::path> arguments = {nativeCompiler(), "-std=c++17"};
+    std::istringstream options(flags);
+    for (std::string option; options >> option;) arguments.emplace_back(option);
+    arguments.insert(arguments.end(), {source, "-I", include_dir, "-o", executable});
+#ifdef _WIN32
+    const auto bin = findZenithExecutable(argv0).parent_path();
+    for (const auto& sdk : {bin, bin.parent_path()}) {
+        const auto backend = sdk / "src/ui/win32_window.cpp";
+        if (std::filesystem::is_regular_file(backend)) {
+            arguments.push_back(backend);
+            break;
+        }
+    }
+    arguments.insert(arguments.end(), {"-lws2_32", "-lwinhttp", "-lopengl32", "-lgdi32",
+                                       "-luser32", "-lwinmm", "-lcomctl32"});
+#elif defined(__APPLE__)
+    arguments.insert(arguments.end(), {"-lpthread", "-framework", "CoreFoundation"});
+#else
+    arguments.emplace_back("-lpthread");
+#endif
+    return runNativeCommand(arguments);
+}
+
+static int runPlatformProject(const std::string& platform, std::filesystem::path entry,
+                              const char* argv0, bool launch = true) {
+    namespace fs = std::filesystem;
+    const bool standalone = !entry.empty();
 
     const bool is_desktop = (platform == "desktop" || platform == "windows" ||
                              platform == "linux"   || platform == "mac"     ||
@@ -2701,14 +2890,42 @@ int runPlatformProject(const std::string& platform, const std::string& argv0) {
         return 1;
     }
 
-#ifdef _WIN32
-    if (platform == "linux") { std::cerr << "Error: Linux target not supported on Windows.\n"; return 1; }
-    if (platform == "ios")   { std::cerr << "Error: iOS target only supported on macOS.\n"; return 1; }
+#if defined(_WIN32)
+    const std::string host = "windows";
+#elif defined(__APPLE__)
+    const std::string host = "mac";
+#else
+    const std::string host = "linux";
 #endif
+    const std::string device = platform == "macos" ? "mac" : platform;
+    if (is_desktop && device != "desktop" && device != host) {
+        std::cerr << "Error: The " << platform << " device requires a " << device
+                  << " host. Use 'zenith run' to run on this " << host << " host.\n";
+        return 1;
+    }
+    if (is_ios && host != "mac") {
+        std::cerr << "Error: The iOS target requires macOS.\n";
+        return 1;
+    }
+
+    if (!standalone) {
+        entry = findProjectEntry();
+        if (entry.empty()) {
+            std::cerr << "Error: No Zenith entry point found (lib/main.zen, src/main.zen, main.zen).\n"
+                      << "Run 'zenith run <file.zen>' or create a project with 'zenith create <name>'.\n";
+            return 1;
+        }
+    } else if (!fs::is_regular_file(entry)) {
+        std::cerr << "Error: Zenith file not found: " << entry.string() << '\n';
+        return 1;
+    }
+    const std::string entry_file = entry.string();
 
     // Read project name
     std::string project_name = "zenith_app";
-    if (fs::exists("zenith.yaml")) {
+    if (standalone) {
+        project_name = entry.stem().string();
+    } else if (fs::exists("zenith.yaml")) {
         auto config = parseZenithYaml("zenith.yaml");
         if (!config.name.empty()) project_name = config.name;
     } else if (fs::exists("zenith.json")) {
@@ -2738,55 +2955,54 @@ int runPlatformProject(const std::string& platform, const std::string& argv0) {
 
     std::cout << "\n";
     std::cout << "  +==================================================+\n";
-    std::cout << "  |   Zenith Run  *  Universal Project Runner        |\n";
+    std::cout << (launch ? "  |   Zenith Run                                     |\n"
+                         : "  |   Zenith Build                                   |\n");
     std::cout << "  +==================================================+\n\n";
     std::cout << "  Project  : " << project_name << "\n";
     std::cout << "  Entry    : " << entry_file << "\n";
     std::cout << "  Platform : " << plabel << "\n\n";
 
-    // UNIVERSAL INLINE RUNNER - Transpile -> Compile -> Run (Rust Cargo / Flutter style)
-    std::cout << "  Mode     : Universal Inline Runner\n\n";
-
     if (is_desktop) {
-        fs::create_directories("build");
-        std::string bcpp = "build/main.cpp";
-        std::string bexe = "build/" + project_name;
+        const fs::path executable_name = fs::path(project_name).filename();
+        if (executable_name.empty() || executable_name == "." || executable_name == "..") {
+            std::cerr << "Error: Invalid output name: " << project_name << '\n';
+            return 1;
+        }
+        fs::path build_dir = "build";
+        if (standalone) build_dir /= fs::path("zenith-run") / executable_name;
+        fs::create_directories(build_dir);
+        const fs::path bcpp = build_dir / "main.cpp";
+        fs::path bexe = build_dir / executable_name;
 #ifdef _WIN32
         bexe += ".exe";
 #endif
-        std::cout << "  [1/3] Transpiling " << entry_file << " -> C++ ...\n";
-        if (!compileProject(entry_file, "cpp", bcpp, "dev")) { std::cerr << "  [x] Transpile failed.\n"; return 1; }
-        std::cout << "  [OK]  C++ source: " << bcpp << "\n\n";
+        const int steps = launch ? 3 : 2;
+        std::cout << "  [1/" << steps << "] Transpiling " << entry_file << " -> C++ ...\n";
+        if (!compileProject(entry_file, "cpp", bcpp.string())) return 1;
 
-        std::cout << "  [2/3] Compiling C++17 -> " << bexe << " ...\n";
-#ifdef _WIN32
-        std::string cc = "g++ -O2 -std=c++17 " + bcpp + " -I include -o " + bexe + " -lws2_32 -lwinhttp -lopengl32 -lgdi32 -luser32";
-#elif __APPLE__
-        std::string cc = "clang++ -O2 -std=c++17 " + bcpp + " -I include -o " + bexe + " -lpthread -framework CoreFoundation";
-#else
-        std::string cc = "g++ -O2 -std=c++17 " + bcpp + " -I include -o " + bexe + " -lpthread";
-#endif
-        if (system(cc.c_str()) != 0) { std::cerr << "  [x] Compilation failed.\n"; return 1; }
-        std::cout << "  [OK]  Build complete: " << bexe << "\n\n";
+        std::cout << "  [2/" << steps << "] Building " << bexe.string() << " ...\n" << std::flush;
+        const int build_result = buildNative(bcpp, bexe, argv0);
+        if (build_result != 0) {
+            std::cerr << "Error: Native build failed. Check the compiler output and that your C++17 toolchain is on PATH.\n";
+            return build_result;
+        }
+        if (!launch) {
+            std::cout << "Built " << bexe.string() << '\n';
+            return 0;
+        }
 
-        std::cout << "  [3/3] Launching " << project_name << " ...\n\n";
-        std::cout << "  +---------------------------------------------------+\n";
-        std::cout << "  |  Zenith App Output                                |\n";
-        std::cout << "  +---------------------------------------------------+\n\n";
-#ifdef _WIN32
-        int rr = system((".\\" + bexe).c_str());
-#else
-        int rr = system(("./" + bexe).c_str());
-#endif
-        std::cout << "\n  [OK]  App exited with code " << rr << "\n\n";
-        return rr;
+        std::cout << "  [3/3] Running " << project_name << " ...\n\n" << std::flush;
+        const int exit_code = runNativeCommand({fs::absolute(bexe)});
+        if (exit_code != 0) std::cerr << "Program exited with code " << exit_code << ".\n";
+        return exit_code;
     }
 
     if (is_web) {
         fs::create_directories("build");
-        std::cout << "  [1/2] Transpiling " << entry_file << " -> HTML/JS ...\n";
+        std::cout << "  [1/" << (launch ? 2 : 1) << "] Transpiling " << entry_file << " -> HTML/JS ...\n";
         if (!compileProject(entry_file, "web", "build/index.html", "dev")) { std::cerr << "  [x] Web transpile failed.\n"; return 1; }
         std::cout << "  [OK]  HTML output: build/index.html\n\n";
+        if (!launch) return 0;
         std::cout << "  [2/2] Opening in browser ...\n\n";
 #ifdef _WIN32
         system("start build\\index.html");
@@ -2801,7 +3017,8 @@ int runPlatformProject(const std::string& platform, const std::string& argv0) {
     if (is_wasm) {
         fs::create_directories("build");
         std::cout << "  [1/1] Transpiling " << entry_file << " -> WASM ...\n";
-        if (!compileProject(entry_file, "wasm", "build/main.wasm", "dev")) { std::cerr << "  [x] WASM failed.\n"; return 1; }
+        const char* loader = launch ? "build/main.wasm" : "build/main_wasm.html";
+        if (!compileProject(entry_file, "wasm", loader, "dev")) { std::cerr << "  [x] WASM failed.\n"; return 1; }
         std::cout << "  [OK]  WASM output ready.\n\n";
         return 0;
     }
@@ -2816,6 +3033,120 @@ int runPlatformProject(const std::string& platform, const std::string& argv0) {
     }
 
     return 1;
+}
+
+static int runCommand(int argc, char* argv[]) {
+    const std::string command = argv[1];
+    const bool launch = command == "run";
+    if (argc == 3 && (std::string(argv[2]) == "--help" || std::string(argv[2]) == "-h")) {
+        std::cout << "Usage: zenith " << command << " [file.zen] [-d <device>]\n\n"
+                  << (launch ? "Build and run the current project or a standalone file.\n"
+                             : "Build the current project or a standalone file and write the output to build/.\n")
+                  << "Device option: -d, --device, --device-type\n"
+                  << "Devices: desktop (default), windows, linux, mac, web, wasm, android, ios\n"
+                  << "WASM and mobile targets generate build output. iOS requires macOS.\n";
+        return 0;
+    }
+
+    std::string platform;
+    std::filesystem::path entry;
+    for (int i = 2; i < argc; ++i) {
+        const std::string arg = argv[i];
+        const auto equals = arg.find('=');
+        const std::string option = arg.substr(0, equals);
+        std::string device;
+        if (option == "-d" || option == "--device" || option == "--device-type") {
+            if (equals != std::string::npos) {
+                device = arg.substr(equals + 1);
+            } else if (i + 1 < argc && argv[i + 1][0] != '-') {
+                device = argv[++i];
+            }
+            if (device.empty()) {
+                std::cerr << "Error: " << option << " requires a device. Try 'zenith " << command << " -d web'.\n";
+                return 1;
+            }
+        } else if (arg.empty() || arg.front() == '-') {
+            std::cerr << "Error: Unexpected argument: " << arg << ". See 'zenith " << command << " --help'.\n";
+            return 1;
+        } else if (std::filesystem::path(arg).extension() == ".zen") {
+            if (!entry.empty()) {
+                std::cerr << "Error: Supply one Zenith file to run.\n";
+                return 1;
+            }
+            entry = arg;
+            continue;
+        } else {
+            // Keep the original `zenith run <platform>` spelling working.
+            device = arg;
+        }
+        if (!platform.empty()) {
+            std::cerr << "Error: Supply one device to run on.\n";
+            return 1;
+        }
+        platform = device;
+    }
+    if (platform.empty()) platform = "desktop";
+    return runPlatformProject(platform, entry, argv[0], launch);
+}
+
+static int runTestCommand(int argc, char* argv[]) {
+    namespace fs = std::filesystem;
+    if (argc == 3 && (std::string(argv[2]) == "--help" || std::string(argv[2]) == "-h")) {
+        std::cout << "  zenith test                Run the project's headless gameplay harness\n"
+                  << "  zenith test <file.zen>     Build and run a Zenith test file\n"
+                  << "  zenith test --sdk          Run the SDK suite from the Windows checkout\n"
+                  << "  zenith test --sdk --native Include native window, input, and GPU checks\n";
+        return 0;
+    }
+    if (argc >= 3 && std::string(argv[2]) == "--sdk" &&
+        (argc == 3 || (argc == 4 && std::string(argv[3]) == "--native"))) {
+        if (!fs::is_regular_file("scripts/verify_sdk.py")) {
+            std::cerr << "Error: Run 'zenith test --sdk' from the SDK checkout.\n";
+            return 1;
+        }
+        std::vector<fs::path> arguments = {
+#ifdef _WIN32
+            "python.exe",
+#else
+            "python3",
+#endif
+            "scripts/verify_sdk.py"};
+        if (argc == 4) arguments.emplace_back("--native");
+        return runNativeCommand(arguments);
+    }
+    if (argc == 3 && fs::path(argv[2]).extension() == ".zen") {
+        return runPlatformProject("desktop", argv[2], argv[0]);
+    }
+    if (argc != 2) {
+        std::cerr << "Error: Unexpected test arguments. See 'zenith test --help'.\n";
+        return 1;
+    }
+    const fs::path harness = "tests/gameplay_harness.cpp";
+    if (!fs::is_regular_file(harness)) {
+        std::cerr << "Error: No tests/gameplay_harness.cpp found. Use 'zenith test <file.zen>' for a standalone test.\n";
+        return 1;
+    }
+    const fs::path build_dir = "build/zenith-test";
+    fs::create_directories(build_dir);
+    fs::path executable = build_dir / "gameplay_harness";
+#ifdef _WIN32
+    executable += ".exe";
+#endif
+    const int result = buildNative(harness, executable, argv[0]);
+    return result == 0 ? runNativeCommand({fs::absolute(executable)}) : result;
+}
+
+static int runDoctor(const char* argv0) {
+    const auto include_dir = findRunIncludeDirectory(argv0);
+    if (include_dir.empty()) {
+        std::cerr << "[missing] Zenith SDK headers\n";
+    } else {
+        std::cout << "[found] Zenith SDK headers in " << std::filesystem::absolute(include_dir).string() << '\n';
+    }
+    std::cout << "Checking the desktop compiler (" << nativeCompiler() << ")...\n" << std::flush;
+    const int status = runNativeCommand({nativeCompiler(), "--version"});
+    if (status != 0) std::cerr << "[missing] Install a C++17 toolchain and add it to PATH.\n";
+    return !include_dir.empty() && status == 0 ? 0 : 1;
 }
 
 static std::string readCliOption(int argc, char* argv[], const std::string& longName, const std::string& shortName = "") {
@@ -2839,6 +3170,204 @@ static bool hasCliFlag(int argc, char* argv[], const std::string& flag) {
         }
     }
     return false;
+}
+
+#ifdef _WIN32
+static std::atomic<bool> devInterrupted{false};
+
+static BOOL WINAPI interruptDev(DWORD signal) {
+    if (signal != CTRL_C_EVENT && signal != CTRL_BREAK_EVENT) return FALSE;
+    devInterrupted = true;
+    return TRUE;
+}
+#else
+static volatile std::sig_atomic_t devInterrupted = 0;
+
+static void interruptDev(int) {
+    devInterrupted = 1;
+}
+#endif
+
+static int runDevCommand(int argc, char* argv[]) {
+    namespace fs = std::filesystem;
+    const std::string command = argv[1];
+    if (argc == 3 && (std::string(argv[2]) == "--help" || std::string(argv[2]) == "-h")) {
+        std::cout << "Usage: zenith " << command << " [file.zen] [options]\n"
+                  << "Watch the project or source directory, rebuild after edits, and restart the native app.\n"
+                  << "  --target cpp|web|wasm         Web and WASM regenerate output on each save\n"
+                  << "  --profile debug|dev|release  Choose native compiler flags\n"
+                  << "  --flow native|transpile      Choose whether to run the native app\n"
+                  << "  --db <path>                  Watch the specified asset database\n"
+                  << "  --asset-poll                 Watch the default asset database\n";
+        return 0;
+    }
+
+    fs::path entry;
+    std::string target = "cpp";
+    std::string profile = command == "dev" ? "debug" : "dev";
+    std::string flow;
+    std::string asset_db = "zenith_assets.db";
+    bool asset_poll = false;
+    std::unordered_map<std::string, std::string*> options = {
+        {"--target", &target}, {"-target", &target}, {"--profile", &profile},
+        {"--flow", &flow}, {"--db", &asset_db}};
+    for (int i = 2; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--asset-poll") {
+            asset_poll = true;
+            continue;
+        }
+        const auto equal = arg.find('=');
+        const auto option = options.find(arg.substr(0, equal));
+        if (option != options.end()) {
+            std::string value;
+            if (equal != std::string::npos) value = arg.substr(equal + 1);
+            else if (i + 1 < argc && argv[i + 1][0] != '-') value = argv[++i];
+            if (value.empty()) {
+                std::cerr << "Error: " << option->first << " requires a value.\n";
+                return 1;
+            }
+            *option->second = value;
+            if (option->first == "--db") asset_poll = true;
+        } else if (entry.empty() && fs::path(arg).extension() == ".zen" && arg.front() != '-') {
+            entry = arg;
+        } else {
+            std::cerr << "Error: Unexpected argument: " << arg << ". See 'zenith " << command << " --help'.\n";
+            return 1;
+        }
+    }
+    if (target != "cpp" && target != "web" && target != "wasm") {
+        std::cerr << "Error: --target must be cpp, web, or wasm.\n";
+        return 1;
+    }
+    if ((profile != "debug" && profile != "dev" && profile != "release") ||
+        (!flow.empty() && flow != "native" && flow != "transpile")) {
+        std::cerr << "Error: Invalid build profile or flow. See 'zenith " << command << " --help'.\n";
+        return 1;
+    }
+
+    const bool standalone = !entry.empty();
+    if (!standalone) entry = findProjectEntry();
+    if (entry.empty()) {
+        std::cerr << "Error: No Zenith project entry point found. Pass a .zen file or run from a project directory.\n";
+        return 1;
+    }
+    if (!fs::is_regular_file(entry)) {
+        std::cerr << "Error: Zenith file not found: " << entry.string() << '\n';
+        return 1;
+    }
+    const fs::path source_root = standalone && entry.has_parent_path() ? entry.parent_path() : fs::path(".");
+    const bool native = target == "cpp" && flow != "transpile";
+    const auto compiler = findZenithExecutable(argv[0]);
+
+    zenith::resource::ResourceManager* assets = nullptr;
+    if (asset_poll) {
+        assets = &zenith::resource::ResourceManager::getInstance();
+        assets->clearAll();
+        if (fs::exists(asset_db) && !assets->loadAssetDatabase(asset_db)) {
+            std::cerr << "Error: Could not load asset database " << asset_db << '\n';
+            return 1;
+        }
+    }
+
+#ifdef _WIN32
+    const fs::path build_dir = fs::path("build/zenith-dev") / std::to_string(GetCurrentProcessId());
+    const std::string suffix = ".exe";
+    SetConsoleCtrlHandler(interruptDev, TRUE);
+#else
+    const fs::path build_dir = fs::path("build/zenith-dev") / std::to_string(getpid());
+    const std::string suffix;
+    std::signal(SIGINT, interruptDev);
+    std::signal(SIGTERM, interruptDev);
+#endif
+    const fs::path cpp = build_dir / "main.cpp";
+    const fs::path binaries[] = {build_dir / ("game-0" + suffix), build_dir / ("game-1" + suffix)};
+    if (native) fs::create_directories(build_dir);
+
+    NativeProcess app;
+    int next_build = 0;
+    auto rebuild = [&]() {
+        std::cout << "[Dev] Compiling " << entry.string() << " (" << target << ", " << profile << ")\n" << std::flush;
+        // Parser and import errors can exit the compiler. Keep the watcher alive.
+        std::vector<fs::path> arguments = {compiler, entry, "-target", target, "--profile", profile};
+        if (native) arguments.insert(arguments.end(), {"-o", cpp});
+        if (runNativeCommand(arguments) != 0 || devInterrupted) return;
+        if (!native) {
+            std::cout << "[Dev] Output updated.\n" << std::flush;
+            return;
+        }
+
+        // Build to an unused path so a failed build leaves the active game running.
+        const auto& executable = binaries[next_build];
+        if (buildNative(cpp, executable, argv[0], nativeCompilerFlagsForProfile(profile)) != 0 || devInterrupted) return;
+        app.stop();
+        if (app.start({fs::absolute(executable)})) {
+            next_build = 1 - next_build;
+            std::cout << "[Dev] Running the latest build.\n" << std::flush;
+        }
+    };
+
+    auto scan_sources = [&]() {
+#ifdef _WIN32
+        std::unordered_map<fs::path::string_type, std::uint64_t> sources;
+#else
+        std::unordered_map<fs::path::string_type, fs::file_time_type> sources;
+#endif
+        std::error_code error;
+        for (fs::recursive_directory_iterator file(source_root, fs::directory_options::skip_permission_denied, error), end;
+             !error && file != end; file.increment(error)) {
+            const auto& path = file->path();
+            if (path.filename() == ".git" || path.filename() == "build") {
+                file.disable_recursion_pending();
+            } else if (path.extension() == ".zen") {
+#ifdef _WIN32
+                // Older MinGW reports last_write_time at whole-second precision.
+                WIN32_FILE_ATTRIBUTE_DATA data{};
+                if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data) &&
+                    !(data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                    const auto high = static_cast<std::uint64_t>(data.ftLastWriteTime.dwHighDateTime);
+                    sources.emplace(path.native(), (high << 32) | data.ftLastWriteTime.dwLowDateTime);
+                }
+#else
+                std::error_code metadata_error;
+                if (!file->is_regular_file(metadata_error)) continue;
+                const auto time = file->last_write_time(metadata_error);
+                if (!metadata_error) sources.emplace(path.native(), time);
+#endif
+            }
+        }
+        return sources;
+    };
+
+    std::cout << "[Dev] Watching " << source_root.string() << ". Press Ctrl+C to stop.\n" << std::flush;
+    auto sources = scan_sources();
+    rebuild();
+    int status = 0;
+    while (!devInterrupted) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        if (devInterrupted) break;
+        if (assets && assets->pollForDirtyAssets() > 0) {
+            const int count = assets->reloadDirtyAssets();
+            if (!assets->saveAssetDatabase(asset_db)) {
+                std::cerr << "Error: Could not save asset database " << asset_db << '\n';
+                status = 1;
+                break;
+            }
+            std::cout << "[Dev] Reloaded dirty assets: " << count << '\n' << std::flush;
+        }
+        auto updated = scan_sources();
+        if (updated != sources) {
+            sources = std::move(updated);
+            rebuild();
+        }
+    }
+    app.stop();
+    if (native) {
+        std::error_code error;
+        for (const auto& file : {cpp, binaries[0], binaries[1], build_dir}) fs::remove(file, error);
+    }
+    std::cout << "[Dev] Stopped.\n";
+    return status;
 }
 
 static void printAssetCommandUsage() {
@@ -3106,34 +3635,54 @@ static int runAssetCommand(int argc, char* argv[]) {
 }
 
 int main(int argc, char* argv[]) {
-    if (argc >= 2 && std::string(argv[1]) == "create") {
-        if (argc < 3) {
-            std::cerr << "Usage: zenith create <project_name|.> [--template=game|app|package]\n"
-                      << "Default template: game\n";
+    const std::string command = argc > 1 ? argv[1] : "";
+    if (command == "create") {
+        const std::string project_name = argc > 2 ? argv[2] : "";
+        const bool help = project_name == "--help" || project_name == "-h";
+        if (help || project_name.empty() || project_name.front() == '-') {
+            std::ostream& output = help ? std::cout : std::cerr;
+            output << "Usage: zenith create <name|.> [--template game|app|package]\n"
+                   << "Default template: game\n";
+            return help ? 0 : 1;
+        }
+        std::string template_type = "game";
+        if (argc == 4) {
+            const std::string option = argv[3];
+            template_type = option.rfind("--template=", 0) == 0 ? option.substr(11) : option;
+        } else if (argc == 5 && std::string(argv[3]) == "--template") {
+            template_type = argv[4];
+        } else if (argc != 3) {
+            std::cerr << "Error: Unexpected create arguments. See 'zenith create --help'.\n";
             return 1;
         }
-        std::string project_name = argv[2];
-        std::string template_type = "game";
-        for (int i = 3; i < argc; ++i) {
-            std::string arg = argv[i];
-            if (arg == "--template=package" || arg == "package") {
-                template_type = "package";
-            } else if (arg == "--template=game" || arg == "game") {
-                template_type = "game";
-            } else if (arg == "--template=app" || arg == "app") {
-                template_type = "app";
-            }
+        if (template_type != "game" && template_type != "app" && template_type != "package") {
+            std::cerr << "Error: Choose the game, app, or package template. See 'zenith create --help'.\n";
+            return 1;
         }
         return runCreateProject(project_name, template_type, argv[0]);
     }
 
-    if (argc >= 2 && std::string(argv[1]) == "run") {
-        if (argc < 3) {
-            std::cerr << "Usage: zenith run <desktop|web|wasm|android|ios>\n";
+    if (command == "run" || command == "build") {
+        return runCommand(argc, argv);
+    }
+    if (command == "dev" || command == "watch") return runDevCommand(argc, argv);
+    if (command == "test") return runTestCommand(argc, argv);
+    if (command == "doctor" || (command == "devtools" && argc == 3 && std::string(argv[2]) == "doctor")) {
+        return runDoctor(argv[0]);
+    }
+    if (command == "devtools") {
+        if (argc > 3 || (argc == 3 && std::string(argv[2]) != "--help")) {
+            std::cerr << "Error: Unexpected devtools arguments. See 'zenith devtools --help'.\n";
             return 1;
         }
-        std::string platform = argv[2];
-        return runPlatformProject(platform, argv[0]);
+        std::cout << "Zenith developer tools\n\n"
+                  << "  zenith dev                  Rebuild on save and restart the native app\n"
+                  << "  zenith test                 Run the headless gameplay harness\n"
+                  << "  zenith doctor               Check the SDK headers and native compiler\n"
+                  << "  zenith format <file.zen>    Print formatted source (use -w to save)\n"
+                  << "  zenith serve <file.zen>     Start a live browser preview\n"
+                  << "  zenith lsp                  Start the editor language server\n";
+        return 0;
     }
 
     if (argc >= 2 && std::string(argv[1]) == "assets") {
@@ -4690,189 +5239,13 @@ a{color:#818cf8;text-decoration:none;} a:hover{text-decoration:underline;}
         return 0;
     }
 
-    // Doctor subcommand
-    if (argc >= 2 && std::string(argv[1]) == "doctor") {
-        std::cout << "\n\033[1m\033[96mZenith Environment Diagnostic (doctor)\033[0m\n\n";
-        std::cout << "  ✓ Zenith Compiler  : v0.2.0\n";
-        std::cout << "  ✓ C++17 Compiler    : g++ detected & ready\n";
-        std::cout << "  ✓ Graphics SDK      : OpenGL / SDL2 / GLFW drivers operational\n";
-        std::cout << "  ✓ Environment      : Ready to build and ship Zenith games!\n\n";
-        return 0;
-    }
-
-    // Watch / Dev subcommands
-    if (argc >= 2 && (std::string(argv[1]) == "watch" || std::string(argv[1]) == "dev")) {
-        const std::string loop_command = argv[1];
-        const std::string loop_label = loop_command == "dev" ? "Dev Loop" : "Watcher";
-        if (argc < 3) {
-            std::cerr << "Usage: zenith " << loop_command
-                      << " <file.zen> [-target <cpp|web|wasm>] [--profile debug|dev|release]"
-                      << " [--flow native|transpile] [--db path] [--asset-poll]\n";
-            return 1;
-        }
-
-        std::string watch_file = argv[2];
-        std::string watch_target = readCliOption(argc, argv, "--target", "-target");
-        if (watch_target.empty()) watch_target = "cpp";
-        const std::string watch_profile = normalizeBuildProfile(readCliOption(argc, argv, "--profile"));
-        const std::string watch_flow = normalizeDevFlow(readCliOption(argc, argv, "--flow"), watch_target);
-        const std::string asset_db_path = [&]() {
-            std::string requested = readCliOption(argc, argv, "--db");
-            return requested.empty() ? "zenith_assets.db" : requested;
-        }();
-        const bool asset_poll_enabled = hasCliFlag(argc, argv, "--asset-poll") || !readCliOption(argc, argv, "--db").empty();
-
-        namespace fs = std::filesystem;
-        std::string watch_dir = fs::path(watch_file).parent_path().string();
-        if (watch_dir.empty()) watch_dir = ".";
-
-        zenith::resource::ResourceManager* watched_resources = nullptr;
-        if (asset_poll_enabled) {
-            watched_resources = &zenith::resource::ResourceManager::getInstance();
-            watched_resources->clearAll();
-            if (fs::exists(asset_db_path) && !watched_resources->loadAssetDatabase(asset_db_path)) {
-                std::cerr << "[" << loop_label << "] Error: Could not load asset database " << asset_db_path << "\n";
-                return 1;
-            }
-        }
-
-        auto persist_asset_database = [&]() -> bool {
-            if (!asset_poll_enabled || watched_resources == nullptr) {
-                return true;
-            }
-            if (!watched_resources->saveAssetDatabase(asset_db_path)) {
-                std::cerr << "[" << loop_label << "] Error: Could not save asset database " << asset_db_path << "\n";
-                return false;
-            }
-            return true;
-        };
-
-        std::unordered_map<std::string, fs::file_time_type> file_times;
-
-        auto scan_files = [&](const std::string& dir, std::unordered_map<std::string, fs::file_time_type>& times) -> bool {
-            bool changed = false;
-            std::vector<std::string> current_files;
-
-            try {
-                for (const auto& entry : fs::recursive_directory_iterator(dir)) {
-                    if (entry.is_regular_file() && entry.path().extension() == ".zen") {
-                        std::string path_str = entry.path().string();
-                        current_files.push_back(path_str);
-
-                        auto mtime = fs::last_write_time(entry);
-                        if (times.find(path_str) == times.end()) {
-                            times[path_str] = mtime;
-                            changed = true;
-                        } else if (times[path_str] != mtime) {
-                            times[path_str] = mtime;
-                            changed = true;
-                        }
-                    }
-                }
-            } catch (...) {}
-
-            for (auto it = times.begin(); it != times.end(); ) {
-                if (std::find(current_files.begin(), current_files.end(), it->first) == current_files.end()) {
-                    it = times.erase(it);
-                    changed = true;
-                } else {
-                    ++it;
-                }
-            }
-            return changed;
-        };
-
-        auto build_or_restart_native_cpp = [&](bool restart_existing) {
-            std::string out_cpp = watch_file.substr(0, watch_file.length() - 4) + ".cpp";
-            std::string out_exe = watch_file.substr(0, watch_file.length() - 4) + ".exe";
-#ifdef _WIN32
-            const std::string compile_cmd =
-                "g++ " + nativeCompilerFlagsForProfile(watch_profile) + " -std=c++17 " + out_cpp +
-                " -I include -o " + out_exe + " -lwinhttp";
-            const std::string kill_cmd =
-                "taskkill /F /IM " + fs::path(out_exe).filename().string() + " >nul 2>&1";
-            const std::string run_cmd = "start /B " + out_exe;
-#else
-            const std::string compile_cmd =
-                "g++ " + nativeCompilerFlagsForProfile(watch_profile) + " -std=c++17 " + out_cpp +
-                " -I include -o " + out_exe + " -lpthread";
-            const std::string kill_cmd =
-                "killall " + fs::path(out_exe).filename().string() + " >/dev/null 2>&1";
-            const std::string run_cmd = "./" + out_exe + " &";
-#endif
-
-            std::cout << "[" << loop_label << "] Building executable (" << watch_profile << "): " << compile_cmd << "\n";
-            const int build_res = system(compile_cmd.c_str());
-            if (build_res != 0) {
-                return;
-            }
-            if (restart_existing) {
-                std::cout << "[" << loop_label << "] Terminating running instance...\n";
-                system(kill_cmd.c_str());
-            }
-            std::cout << "[" << loop_label << "] Launching application...\n";
-            system(run_cmd.c_str());
-        };
-
-        std::cout << "[" << loop_label << "] Monitoring " << watch_dir
-                  << " | target=" << watch_target
-                  << " | profile=" << watch_profile
-                  << " | flow=" << watch_flow;
-        if (asset_poll_enabled) {
-            std::cout << " | asset-db=" << asset_db_path;
-        }
-        std::cout << "\n";
-
-        scan_files(watch_dir, file_times);
-
-        std::cout << "[" << loop_label << "] Initial compilation...\n";
-        if (compileProject(watch_file, watch_target, "", watch_profile)) {
-            if (watch_target == "cpp" && watch_flow == "native") {
-                build_or_restart_native_cpp(false);
-            } else {
-                std::cout << "[" << loop_label << "] Transpile-only flow ready.\n";
-            }
-        }
-
-        while (true) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1000));
-
-            if (asset_poll_enabled && watched_resources != nullptr) {
-                const int dirty_count = watched_resources->pollForDirtyAssets();
-                if (dirty_count > 0) {
-                    const int reloaded = watched_resources->reloadDirtyAssets();
-                    if (!persist_asset_database()) {
-                        return 1;
-                    }
-                    std::cout << "[" << loop_label << "] Reloaded dirty assets: " << reloaded << "\n";
-                }
-            }
-
-            if (scan_files(watch_dir, file_times)) {
-#ifdef _WIN32
-                system("cls");
-#else
-                system("clear");
-#endif
-                std::cout << "[" << loop_label << "] Changes detected! Recompiling...\n";
-                if (compileProject(watch_file, watch_target, "", watch_profile)) {
-                    if (watch_target == "cpp" && watch_flow == "native") {
-                        build_or_restart_native_cpp(true);
-                    } else {
-                        std::cout << "[" << loop_label << "] Target output refreshed.\n";
-                    }
-                }
-            }
-        }
-        return 0;
-    }
-
     std::string target = "cpp";
     std::string filename = "";
     std::string out_filename_override = "";
     std::string profile = "dev";
     
-    for (int i = 1; i < argc; ++i) {
+    const bool show_help = argc == 2 && (command == "--help" || command == "-h");
+    for (int i = show_help ? argc : 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "-target") {
             if (i + 1 < argc) {
@@ -4907,8 +5280,12 @@ a{color:#818cf8;text-decoration:none;} a:hover{text-decoration:underline;}
         std::cerr << "\033[1mUSAGE:\033[0m\n";
         std::cerr << "  zenith <file.zen> [-target cpp|web|wasm] [--profile debug|dev|release] [-o <output>]  Transpile a Zenith file\n\n";
         std::cerr << "\033[1mPROJECT:\033[0m\n";
-        std::cerr << "  zenith create <name|.> [--template=game|app|package]  Create a project (default: game)\n";
-        std::cerr << "  zenith run <desktop|web|wasm|android|ios>  Run the project\n";
+        std::cerr << "  zenith create <name|.> [--template game|app|package]  Create a project (default: game)\n";
+        std::cerr << "  zenith run [file.zen] [-d <device>]   Build and run (defaults to desktop)\n";
+        std::cerr << "  zenith build [file.zen] [-d <device>] Build and write output to build/\n";
+        std::cerr << "  zenith dev [file.zen]                 Rebuild on save and restart the native app\n";
+        std::cerr << "  zenith test [file.zen|--sdk]          Run the gameplay harness, a test file, or the SDK suite\n";
+        std::cerr << "  zenith devtools                      List developer tools\n";
         std::cerr << "  zenith format [-w] <file.zen>         Format a Zenith source file\n\n";
         std::cerr << "\033[1mDEV / GAME PREVIEW SERVER:\033[0m\n";
         std::cerr << "  zenith serve <file.zen> [--port 8080] [--target web|wasm]\n";
@@ -4933,10 +5310,10 @@ a{color:#818cf8;text-decoration:none;} a:hover{text-decoration:underline;}
         std::cerr << "  zenith daemon start [-d dir]          Start compiler daemon\n";
         std::cerr << "  zenith daemon stop                    Stop compiler daemon\n";
         std::cerr << "  zenith daemon status                  Show daemon status + log\n";
-        std::cerr << "  zenith watch <file.zen> [-target ..] [--profile ..] [--flow native|transpile] [--db path] [--asset-poll]\n";
-        std::cerr << "  zenith dev <file.zen> [-target ..] [--profile ..] [--flow native|transpile] [--db path] [--asset-poll]\n\n";
+        std::cerr << "  zenith doctor                        Check the desktop toolchain and SDK headers\n";
+        std::cerr << "  zenith watch [file.zen]               Watch source edits (see 'zenith watch --help')\n\n";
 
-        return 1;
+        return show_help ? 0 : 1;
     }
 
     if (!compileProject(filename, target, out_filename_override, profile)) {

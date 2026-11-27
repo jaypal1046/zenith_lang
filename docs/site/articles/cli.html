@@ -2,6 +2,19 @@
 <pre data-language="PowerShell"><code>.\zenith.exe create my_game</code></pre>
 <p>Creates a game project with <code>lib/main.zen</code>, desktop build scripts, and a gameplay harness. <code>--template=game</code> selects the same template explicitly. The CLI also accepts <code>--template=app</code> and <code>--template=package</code>.</p>
 
+<h2 id="run-a-project">Run a project or file</h2>
+<pre data-language="Command syntax"><code>zenith run
+zenith run hello.zen
+zenith run -d web
+zenith run hello.zen --device-type web</code></pre>
+<p>From a project root, <code>zenith run</code> checks <code>lib/main.zen</code>, <code>src/main.zen</code>, and <code>main.zen</code> in that order and runs the first one it finds. Pass a file path to run that file directly.</p>
+<p>The default device is the current desktop. Use <code>-d</code>, <code>--device</code>, or <code>--device-type</code> to choose a device. The <code>web</code> device opens the output in your default browser. See <a href="platforms.html">platform support</a> for details on mobile and WebAssembly output. Run <code>zenith run --help</code> for the device list.</p>
+
+<h2 id="build-a-project">Build a project</h2>
+<pre data-language="Command syntax"><code>zenith build
+zenith build -d web</code></pre>
+<p>Build the current project or pass a <code>.zen</code> file. Build artifacts go under <code>build/</code>. The desktop build creates an executable, and the web build creates <code>build/index.html</code>.</p>
+
 <h2 id="compile-source">Compile source</h2>
 <pre data-language="Command syntax"><code>zenith &lt;file.zen&gt; -target &lt;cpp|web|wasm&gt; -o &lt;output&gt;</code></pre>
 <p>Use <code>cpp</code> for C++ generation, <code>web</code> for browser HTML and JavaScript, and <code>wasm</code> for the WebAssembly target. Use the <a href="platforms.html">platform guide</a> to check the supported runtime path.</p>
@@ -13,10 +26,24 @@
 zenith format -w &lt;file.zen&gt;</code></pre>
 <p>The first command prints formatted source. Add <code>-w</code> to write the formatting back to the file.</p>
 
-<h2 id="watch-source">Watch a source file</h2>
-<pre data-language="Command syntax"><code>zenith dev &lt;file.zen&gt; -target web --profile debug --flow transpile
-zenith watch &lt;file.zen&gt; -target cpp --flow native</code></pre>
-<p><code>--flow transpile</code> regenerates target code. For native build behavior, use <code>--flow native</code> with the appropriate toolchain. See <a href="workflow.html">development workflow</a>.</p>
+<h2 id="watch-source">Develop with automatic rebuilds</h2>
+<pre data-language="Command syntax"><code>zenith dev
+zenith dev hello.zen
+zenith dev --target web</code></pre>
+<p>From the project directory, <code>zenith dev</code> builds and launches a debug executable. After you save a <code>.zen</code> file, it rebuilds and restarts the app when the build succeeds. If a build fails, the previous app keeps running and the watcher waits for your next edit. Press Ctrl+C to stop.</p>
+<p><code>--target web</code> and <code>--flow transpile</code> regenerate output on each save. Use <code>zenith serve &lt;file.zen&gt;</code> for a browser preview with automatic refresh.</p>
+
+<h2 id="run-tests">Run tests</h2>
+<pre data-language="Command syntax"><code>zenith test
+zenith test tests/scoring.zen
+zenith test --sdk
+zenith test --sdk --native</code></pre>
+<p><code>zenith test</code> builds and runs the generated game's headless harness at <code>tests/gameplay_harness.cpp</code>. Pass a <code>.zen</code> file to run that test program. The SDK commands run from the Windows SDK checkout and require Python. <code>--native</code> adds window, input, and GPU checks.</p>
+
+<h2 id="developer-tools">Find developer tools</h2>
+<pre data-language="Command syntax"><code>zenith devtools
+zenith doctor</code></pre>
+<p><code>zenith devtools</code> lists the development commands. <code>zenith doctor</code> checks that the native compiler launches and that the SDK headers can be found.</p>
 
 <h2 id="manage-assets">Manage project asset metadata</h2>
 <pre data-language="Command syntax"><code>zenith assets import &lt;source&gt; --group &lt;group&gt; --bundle &lt;bundle&gt;

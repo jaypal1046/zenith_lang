@@ -3,6 +3,7 @@
   <li>Lex and parse</li><li>Check types</li><li>Generate target code</li>
 </ol>
 <p><code>src/frontend/</code> implements the lexer, parser, and semantic analysis. The resulting syntax tree feeds the generators under <code>src/backend/</code>. The CLI in <code>src/main.cpp</code> selects the backend and writes the output.</p>
+<p>See <a href="compiler-development.html">compiler and runtime development</a> for a small reproducer, source tracing, and verification steps.</p>
 
 <h2 id="platform-dispatch">Platform dispatch</h2>
 <p>Generated native C++ includes <code>include/zenith_runtime.h</code>. That header includes shared definitions and selects platform-specific runtime headers before including the game SDK. The web generator emits its JavaScript runtime into the output HTML.</p>

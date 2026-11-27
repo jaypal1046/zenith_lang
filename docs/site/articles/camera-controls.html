@@ -1,0 +1,20 @@
+<h2 id="choose-a-look-input">Choose a look input</h2>
+<p>Motor Hall imports <code>std.input</code> for key state and mouse capture, and <code>std.game</code> for <code>requestGameExit()</code>. See the <a href="input.html#input-functions">input reference</a> for target support.</p>
+<p>In <a href="examples.html#motor-hall">Motor Hall</a>, arrow keys control look whenever gameplay is active. Press P with the pointer inside the focused game window to toggle mouse capture. The sample checks the Boolean result from <code>setMouseCaptured(true)</code> before using mouse deltas.</p>
+<p>When captured, pass the per-frame values from <code>getMouseDeltaX()</code> and <code>getMouseDeltaY()</code> to <code>lookCamera3D()</code>. Motor Hall scales those deltas directly by sensitivity. Its keyboard look instead scales the axis by elapsed seconds before calling the same method.</p>
+
+<h2 id="move-relative-to-the-camera">Move relative to the camera</h2>
+<p>Motor Hall reads <code>getAxis("a", "d")</code> for the right axis and <code>getAxis("s", "w")</code> for forward. It reads yaw from <code>camera3D(camera).rotationY</code> and calls <code>setCharacterMoveRelative3D(player, right, forward, yaw)</code>. The movement basis uses yaw in radians. Pitch controls where you look without tilting the horizontal movement plane.</p>
+
+<h2 id="pause-and-recapture">Pause and recapture</h2>
+<ol>
+  <li>Press Escape to pause or switch focus away after gameplay starts.</li>
+  <li>The sample releases capture, clears input, and zeros the character movement request.</li>
+  <li>Return to the focused window. Press Enter or Escape to resume. Put the pointer inside and press P to capture the mouse again if needed.</li>
+</ol>
+<p>In the pause screen, Q exits. Use the <a href="testing.html#native-tests">native input checks</a> plus a manual playthrough for focus changes and resizing.</p>
+
+<h2 id="aim-settings">Tune and save aim settings</h2>
+<p>In Motor Hall, keys 1 and 2 decrease or increase sensitivity in steps of 25 percentage points. Key 3 toggles Y inversion. Key 0 resets sensitivity to 100 percent and turns inversion off. The supported sensitivity range is 25 to 250 percent.</p>
+<p>The example initializes <code>aimSettingsPath</code> to an empty string, so changes apply to the current run. To persist settings in your own scene, supply a writable path whose parent directory exists. <code>loadAimSettings3D(path)</code> supplies defaults if the file is absent or malformed. <code>saveAimSettings3D(path, sensitivityPercent, invertY)</code> returns whether the save succeeded. Motor Hall calls it during shutdown when settings changed and a path is configured.</p>
+<p>See <a href="source/interactive_scene_3d.zen">the Motor Hall source</a> for the complete focus, pause, and look callbacks.</p>

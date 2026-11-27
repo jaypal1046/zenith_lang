@@ -1,13 +1,14 @@
 <h2 id="run-the-complete-game">Run the complete game</h2>
 <p>This project turns <a href="first-game.html">Move a Square</a> into a complete 2D game. You will move a green player, collect three yellow tokens, see the win message, and restart with R. It uses solid-color sprites and requires no asset files.</p>
-<p>In the Windows Zenith checkout, create a fresh project and replace its <code>lib/main.zen</code> with <a href="source/collect-tokens.zen" download>collect-tokens.zen</a>. Run the build script from <code>token_game</code> after saving the file.</p>
+<p>In the Windows Zenith checkout, create a fresh project and replace its <code>lib/main.zen</code> with <a href="source/collect-tokens.zen" download>collect-tokens.zen</a>. Run the project from <code>token_game</code> after saving the file.</p>
 <pre data-language="PowerShell"><code>.\zenith.exe create token_game
 Set-Location token_game
 # Replace lib/main.zen with the complete source below.
-.\desktop\build.bat</code></pre>
+..\zenith.exe run</code></pre>
 {{example:collect-tokens.zen}}
 
 <h2 id="setup-and-movement">Set up the scene and move the player</h2>
+<p><code>import std.input;</code> supplies <code>getAxis()</code> for movement and <code>wasKeyPressed()</code> for restart. See the <a href="input.html">input reference</a> for key states and target support.</p>
 <p><code>onLoad()</code> creates the camera, sprites, and two box colliders. The token collider is a trigger. This game moves the player explicitly, so it disables automatic physics. The colliders still define shapes for the overlap query.</p>
 <p><code>onFixedUpdate()</code> calls <code>moveAndCollect()</code> while the game is active. That method reads the movement axes, multiplies speed by the fixed step in seconds, and clamps the position to the play area. Each axis is capped separately, so moving diagonally is faster than moving along one axis.</p>
 

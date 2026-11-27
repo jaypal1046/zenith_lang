@@ -1,9 +1,11 @@
-<div class="route-list">
-  <a href="install.html"><strong>Install Zenith</strong><span>Build the Windows compiler and check your toolchain.</span></a>
-  <a href="first-program.html"><strong>Write your first program</strong><span>Compile a small <code>.zen</code> file and see its output.</span></a>
-  <a href="first-game.html"><strong>Build your first game</strong><span>Create a scene, draw a sprite, and move it with the keyboard.</span></a>
-  <a href="language.html"><strong>Learn the language</strong><span>Start with variables, types, functions, and control flow.</span></a>
-</div>
+<h2 id="learning-path">Learning path</h2>
+<ol>
+  <li><a href="install.html">Install Zenith</a> and build the compiler.</li>
+  <li><a href="first-program.html">Run your first program</a> and check its console output.</li>
+  <li>Learn <a href="#variables-and-types">variables and types</a>, then use <a href="#operators">operators</a> to update values and make decisions.</li>
+  <li>If you know another game language, <a href="#compare-game-programming-languages">compare its syntax and callbacks</a> with Zenith's.</li>
+  <li><a href="#build-a-project">Build a game</a> using what you learned.</li>
+</ol>
 
 <h2 id="how-zenith-works">How Zenith works</h2>
 <p>The compiler parses and type-checks your Zenith source. For a Windows native game it produces C++, which GCC builds into an executable. When your game calls <code>scene.run()</code>, the runtime takes over window events, input, simulation, and rendering.</p>
@@ -12,10 +14,32 @@
 </ol>
 <p>The web target generates HTML and JavaScript for the browser. Try the <a href="examples.html#browser-demo">playable input example</a> to see a scene driven by browser keyboard events.</p>
 
+<h2 id="variables-and-types">Variables and types</h2>
+<p><code>Int score = 0;</code> declares a whole number. <code>let points = 10;</code> infers <code>Int</code> from the initializer. Use <code>Float</code> for decimals, <code>Bool</code> for true or false, and <code>String</code> for text. Reassignment changes the value while keeping its type.</p>
+{{example:variables.zen}}
+<p>Download <a href="source/variables.zen" download>variables.zen</a> and follow the <a href="first-program.html#compile-and-run">native build steps</a>, substituting <code>variables</code> for <code>hello</code>. The example prints a score of 10, a next pickup of 15, and a speed of 5. See <a href="language.html#variables-and-types">Language basics</a> for more about declarations and fields.</p>
+
+{{operator-guide}}
+
+<h2 id="compare-game-programming-languages">Compare game programming languages</h2>
+<p>Coming from Godot, Unity, Unreal, or Defold? Compare how GDScript, C#, C++, and Lua declare variables, test conditions, and run game updates. The guide translates one gate rule into Zenith and shows where to put frame and physics code.</p>
+<p>Two things to check when moving a rule into Zenith are the type of each condition and the order of the callbacks that read it. The <a href="language.html#boolean-conditions">Boolean conditions</a> and <a href="scenes.html#run-a-frame-timing-example">frame timing</a> lessons show both with code.</p>
+<p><a href="compare-languages.html">Compare languages and game loops</a></p>
+
 <h2 id="build-a-project">Build a project</h2>
+<p>Use these language basics to build a scene with input or to track a game score.</p>
 <div class="route-list">
+  <a href="first-game.html"><strong>Build your first game</strong><span>Create a scene, draw a sprite, and move it with the keyboard.</span></a>
   <a href="collect-tokens.html"><strong>Token collection game</strong><span>Build a complete 2D game with pickups, scoring, a win state, and restart.</span></a>
   <a href="first-3d.html"><strong>Your first 3D scene</strong><span>Run a textured mesh, add a directional light, and debug the frame.</span></a>
+</div>
+
+<h2 id="extend-your-game">Extend your game</h2>
+<div class="route-list">
+  <a href="streaming.html"><strong>Reusable scene regions</strong><span>Build a prefab hierarchy and check which entities survive unload.</span></a>
+  <a href="asset-workflow.html"><strong>Asset bundles</strong><span>Import a texture, inspect the database, and bake metadata.</span></a>
+  <a href="animation.html"><strong>3D animation</strong><span>Author a rig and animate an OBJ mesh.</span></a>
+  <a href="camera-controls.html"><strong>Camera controls</strong><span>Handle capture, pause, focus loss, and aim settings.</span></a>
 </div>
 
 <h2 id="find-a-reference">Find a reference</h2>

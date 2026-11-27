@@ -1,11 +1,5 @@
 import std.io;
-
-@library("builtin")
-foreign "C" {
-    Bool isKeyPressed(String key);
-    Bool wasKeyPressed(String key);
-    Float getAxis(String negativeKey, String positiveKey);
-}
+import std.input;
 
 class PlayableSliceScene() implements Scene {
     EntityId arena;

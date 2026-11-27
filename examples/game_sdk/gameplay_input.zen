@@ -1,14 +1,5 @@
 import std.io;
-
-@library("builtin")
-foreign "C" {
-    Bool isKeyPressed(String key);
-    Bool wasKeyPressed(String key);
-    Bool wasKeyReleased(String key);
-    Float getAxis(String negativeKey, String positiveKey);
-    Float getMouseX();
-    Float getMouseY();
-}
+import std.input;
 
 interface Canvas {
     Void clear(String color);

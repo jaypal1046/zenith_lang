@@ -2,18 +2,18 @@
 <p>From the <a href="install.html">built Zenith checkout</a>, create and launch a starter game in PowerShell.</p>
 <pre data-language="PowerShell"><code>.\zenith.exe create my_game
 Set-Location my_game
-.\desktop\build.bat</code></pre>
+..\zenith.exe run</code></pre>
 <p>The project uses <code>lib/main.zen</code> for its entry point and <code>assets/</code> for game resources. Close the starter window before rebuilding.</p>
 
 <h2 id="draw-and-move-a-sprite">Draw and move a sprite</h2>
 <p>Replace <code>lib/main.zen</code> with the following complete scene. This example draws a solid-color sprite and needs no external assets. <a href="source/move-square.zen" download>Download the source</a>.</p>
 {{example:move-square.zen}}
-<p>Run <code>.\desktop\build.bat</code> again from <code>my_game</code>. The game displays a green square on a black background. Focus the window and use W, A, S, and D to move the square.</p>
+<p>Run <code>..\zenith.exe run</code> again from <code>my_game</code>. The game displays a green square on a black background. Focus the window and use W, A, S, and D to move the square.</p>
 
 <h2 id="read-the-example">Read the example</h2>
 <dl>
-  <dt><code>foreign "C"</code></dt>
-  <dd>The <code>@library("builtin")</code> declaration binds <code>getAxis</code> to input provided by the runtime.</dd>
+  <dt><code>import std.input;</code></dt>
+  <dd>Brings <code>getAxis()</code> into the file scope. See the <a href="input.html#input-functions">input reference</a> for the module's other functions.</dd>
   <dt><code>onLoad()</code></dt>
   <dd>The scene enables automatic 2D drawing and creates a camera and a sprite. The sprite's <code>EntityId</code> lets later callbacks find it.</dd>
   <dt><code>onFrame(dt)</code></dt>

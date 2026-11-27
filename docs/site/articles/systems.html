@@ -1,5 +1,6 @@
 <h2 id="state-and-events">Manage state and events</h2>
 <p>The <a href="sdk-index.html#zenith-state">native state stack</a> supports screen transitions such as gameplay and pause. Rendering uses a snapshot, so a transition during rendering takes effect in the next render pass. The <a href="sdk-index.html#zenith-event">event bus</a> is synchronous. Listener changes during dispatch apply to a later publication. Synchronize access if several threads share the bus.</p>
+<p>Run the <a href="native-gameplay.html">headless native example</a> to see a pause state, score event, and save round trip together.</p>
 
 <h2 id="gameplay-helpers">Find gameplay building blocks</h2>
 <div class="table-wrap">

@@ -6616,17 +6616,18 @@ void JSCodeGenerator::generateFunction(FunctionNode* node) {
             std::string first_arg = node->parameters.empty() ? "arg0" : node->parameters[0]->var_name;
             std::string second_arg = node->parameters.size() > 1 ? node->parameters[1]->var_name : "arg1";
             if (node->function_name == "isKeyPressed") {
-                indent(); output << "return !!window._zenith_keys[" << first_arg << "];\n";
+                indent(); output << "return !!globalThis.window?._zenith_keys?.[" << first_arg << "];\n";
             } else if (node->function_name == "wasKeyPressed") {
-                indent(); output << "return !!window._zenith_justPressed[" << first_arg << "];\n";
+                indent(); output << "return !!globalThis.window?._zenith_justPressed?.[" << first_arg << "];\n";
             } else if (node->function_name == "wasKeyReleased") {
-                indent(); output << "return !!window._zenith_justReleased[" << first_arg << "];\n";
+                indent(); output << "return !!globalThis.window?._zenith_justReleased?.[" << first_arg << "];\n";
             } else if (node->function_name == "getAxis") {
-                indent(); output << "return (window._zenith_keys[" << second_arg << "] ? 1 : 0) - (window._zenith_keys[" << first_arg << "] ? 1 : 0);\n";
+                indent(); output << "const keys = globalThis.window?._zenith_keys;\n";
+                indent(); output << "return (keys?.[" << second_arg << "] ? 1 : 0) - (keys?.[" << first_arg << "] ? 1 : 0);\n";
             } else if (node->function_name == "getMouseX") {
-                indent(); output << "return window._zenith_mouseX || 0;\n";
+                indent(); output << "return globalThis.window?._zenith_mouseX ?? 0;\n";
             } else if (node->function_name == "getMouseY") {
-                indent(); output << "return window._zenith_mouseY || 0;\n";
+                indent(); output << "return globalThis.window?._zenith_mouseY ?? 0;\n";
             } else {
                 indent(); output << "console.warn('Unknown builtin foreign function: " << node->function_name << "');\n";
                 indent(); output << "return 0;\n";
@@ -7155,7 +7156,9 @@ std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode)
     output << "                }\n";
     output << "            }\n";
     output << "        }\n";
-    output << "        window.zenithRouter = new ZenithRouter();\n\n";
+    output << "        if (typeof window !== 'undefined' && typeof document !== 'undefined') {\n";
+    output << "            window.zenithRouter = new ZenithRouter();\n";
+    output << "        }\n\n";
     output << "        const zenith = {\n";
     output << "            runGameLoop: function(game) {\n";
     output << "                if (game.init) game.init();\n";
@@ -7886,9 +7889,10 @@ std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode)
     output << "                root.appendChild(element);\n";
     output << "            }\n";
     output << "        };\n";
-    output << "    </script>\n";
-    
-    output << "    <script>\n";
+    if (!is_module_mode) {
+        output << "    </script>\n";
+        output << "    <script>\n";
+    }
     
     // Generate JS content
     for (const auto& stmt : program->statements) {
@@ -8004,7 +8008,7 @@ std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode)
         output << "        }\n\n";
 
         output << "// ES6 Module Exports\n";
-        output << "export { UI, zenith, httpGet, httpPost, isAndroid, isIos, isMac, isLinux, isWeb, isWindows";
+        output << "export { UI, zenith, isAndroid, isIos, isMac, isLinux, isWeb, isWindows";
         for (const auto& c : class_names) {
             output << ", " << c;
         }

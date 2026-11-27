@@ -157,64 +157,13 @@ Void main() {
 
 ### Simple 2D Game
 
-Create a basic 2D game with game loop, rendering, and player movement.
+[Move a Square](../site/snippets/move-square.zen) is a complete native scene that reads WASD through `import std.input;`. Run it from the Windows checkout after building the compiler.
 
-```zenith
-import std.game;
-import std.graphics;
-import std.input;
-
-class Player() {
-    Float x = 400.0;
-    Float y = 300.0;
-    Float speed = 5.0;
-    Int size = 50;
-    
-    Void update(Input input) {
-        if (input.isKeyDown(KeyCode.W)) y -= speed;
-        if (input.isKeyDown(KeyCode.S)) y += speed;
-        if (input.isKeyDown(KeyCode.A)) x -= speed;
-        if (input.isKeyDown(KeyCode.D)) x += speed;
-    }
-    
-    Void render(Renderer renderer) {
-        renderer.setColor(Color.blue);
-        renderer.fillRect(x, y, size, size);
-    }
-}
-
-class MyGame : Game {
-    Player player;
-    
-    New() {
-        player = Player();
-    }
-    
-    Void onUpdate(Float deltaTime, Input input) override {
-        player.update(input);
-    }
-    
-    Void onRender(Renderer renderer) override {
-        renderer.clear(Color.black);
-        player.render(renderer);
-        
-        renderer.setColor(Color.white);
-        renderer.drawText("Use WASD to move", 10, 10, 16);
-    }
-}
-
-Void main() {
-    let config = GameConfig(
-        title: "My Zenith Game",
-        width: 800,
-        height: 600,
-        fps: 60
-    );
-    
-    let game = MyGame();
-    Game.run(config, game);
-}
+```powershell
+.\zenith.exe run docs/site/snippets/move-square.zen
 ```
+
+The scene reads `getAxis("a", "d")` and `getAxis("w", "s")` each frame and multiplies them by speed and elapsed seconds before updating the sprite's position.
 
 ---
 

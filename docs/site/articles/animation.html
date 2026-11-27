@@ -1,0 +1,35 @@
+<h2 id="understand-the-rig-file">Understand the rig file</h2>
+<p>The native 3D animation reader accepts a <code>.zanim</code> text file with a bone hierarchy, vertex weights, and named clips. The mesh loader expands OBJ faces into vertices. The weight records must cover that expanded vertex order. Use the same mesh revision when you bind the rig.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Record</th><th scope="col">Meaning</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>bone parent x y z</code></th><td>Defines local bind translation. Use <code>-1</code> for the root. Other bones reference an earlier bone using a zero-based index.</td></tr>
+    <tr><th scope="row"><code>weight count influences bone weight ...</code></th><td>Applies one to four influences to the next <code>count</code> expanded vertices. Weights sum to one. List all bones before weights.</td></tr>
+    <tr><th scope="row"><code>clip name duration</code></th><td>Starts a named clip with a positive duration in seconds.</td></tr>
+    <tr><th scope="row"><code>key bone time tx ty tz rx ry rz</code></th><td>Sets a local translation offset and a rotation in degrees. Each bone's key times increase within the clip.</td></tr>
+    <tr><th scope="row"><code>end</code></th><td>Finishes the current clip. The clip needs at least one keyframe.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="animate-a-triangle">Animate a triangle</h2>
+<p>The following rig is for <code>examples/assets/sdk/triangle.obj</code> in the checkout. It binds all three expanded vertices to the root and moves them up by one unit halfway through a two-second clip. Save it as <code>build/lift-triangle.zanim</code> when following the example.</p>
+<pre data-language="Zanim"><code># The mesh has one triangle and three expanded vertices.
+bone -1 0 0 0
+weight 3 1 0 1
+clip lift 2
+key 0 0 0 0 0 0 0 0
+key 0 1 0 1 0 0 0 0
+key 0 2 0 0 0 0 0 0
+end</code></pre>
+<p>Follow the <a href="first-3d.html">first 3D scene</a> to set up a camera and renderer. In a scene launched from the repository root, use the following setup in <code>onLoad()</code> in place of the car mesh and texture setup.</p>
+<pre data-language="Zenith"><code>EntityId triangle = spawnMesh("Triangle", "examples/assets/sdk/triangle.obj", "", 0.0, 0.0, 0.0);
+if (bindAnimation3D(triangle, "build/lift-triangle.zanim")) {
+    playAnimation3D(triangle, "lift", true, 0.0);
+}</code></pre>
+<p>When modifying the car scene, remove its car rotation callback or change it to operate on the new entity. Keep the primary camera. The animation system advances the clip during scene updates.</p>
+
+<h2 id="blend-and-diagnose">Blend clips and diagnose failures</h2>
+<p>In <code>playAnimation3D(entity, clip, loop, blendSeconds)</code>, use <code>true</code> for a looping animation. For a one-shot clip, pass <code>false</code> and check <code>animationPlaying3D(entity)</code> before returning to idle. A positive blend duration transitions from the current pose over that many seconds.</p>
+<p>If binding fails, check the mesh path first, then the rig path, the sum of vertex counts, and the parent and bone indices. Animation key rotations are in degrees. The entity transform rotations used by the scene are in radians. See <a href="source/interactive_scene_3d.zen">Motor Hall</a> for the looping idle and one-shot greeting.</p>

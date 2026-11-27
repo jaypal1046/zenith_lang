@@ -1,0 +1,28 @@
+<h2 id="make-a-small-reproducer">Make a small reproducer</h2>
+<p>Start with a single <code>.zen</code> file that exercises the feature. For a behavior change, write down the expected output and an input that should fail. Build the compiler with <code>.\build.bat</code> from the Windows checkout, then run the source through the relevant backend.</p>
+<pre data-language="PowerShell"><code>New-Item -ItemType Directory -Force build\compiler-lab | Out-Null
+.\zenith.exe docs/site/snippets/hello.zen -target cpp -o build/compiler-lab/hello.cpp
+.\zenith.exe docs/site/snippets/hello.zen -target web -o build/compiler-lab/hello.html</code></pre>
+<p>For a native behavior change, compile the C++ and run it using the <a href="first-program.html#compile-and-run">native build commands</a> with the generated file path. For a browser behavior change, open the generated HTML using the web target's runtime.</p>
+
+<h2 id="trace-a-language-feature">Trace the feature through the compiler</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Stage</th><th scope="col">Source and question</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Lexing and parsing</th><td><code>src/frontend/lexer.cpp</code> and <code>parser.cpp</code>. Does the syntax produce the expected AST node?</td></tr>
+    <tr><th scope="row">Semantic analysis</th><td><code>src/frontend/semantic.cpp</code>. Does a valid call resolve to the expected type? Does an invalid call report a useful diagnostic?</td></tr>
+    <tr><th scope="row">Code generation</th><td><code>src/backend/</code>. What does each supported target emit for that node or call?</td></tr>
+    <tr><th scope="row">Runtime</th><td><code>include/zenith/</code>. Does the emitted call match the runtime signature and ownership rules?</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="change-a-scene-binding">Change a scene binding</h2>
+<p>For a method on <code>Scene</code>, inspect both semantic lookup and scope registration. The checker resolves qualified calls such as <code>scene.childCount(id)</code> and unqualified calls inside a scene class through different paths. Check both forms when changing a binding. Then confirm that the selected backend emits a matching call. The <a href="scene-signatures.html">signature index</a> follows the compiler's lookup table.</p>
+<p>Put compile-only or diagnostic examples under <code>tests/language_tests/</code> and C++ runtime checks under <code>tests/runtime/</code>. The Windows SDK verifier runs the checks listed in <code>scripts/verify_sdk.py</code>. Confirm a new check is invoked by the intended command when adding regression coverage.</p>
+
+<h2 id="verify-and-refresh-docs">Verify and refresh the docs</h2>
+<pre data-language="PowerShell"><code>python scripts/verify_sdk.py
+python scripts/build_docs.py</code></pre>
+<p>Use <code>build/sdk_checks/report.json</code> and the per-check logs to confirm the result. Run native window and GPU checks as described in <a href="testing.html#native-tests">testing</a> when the change affects display, focus, or input. Rebuild the site after adding or changing a documented signature.</p>

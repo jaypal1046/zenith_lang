@@ -9,6 +9,21 @@
 <p>The host accumulates frame time and calls <code>onFixedUpdate(dt)</code> at intervals of <code>fixedDeltaTime</code>. A frame may have zero or several fixed steps. The host limits catch-up using <code>maxFixedStepsPerFrame</code> and discards excess whole steps.</p>
 <p>When <code>autoSimulatePhysics</code> is enabled, the runtime applies physics after <code>onFixedUpdate()</code>, then synchronizes transforms. Read the result in <code>onPostPhysics(dt)</code>. When the scene is paused, <code>onFrame()</code> still runs and fixed stepping stops.</p>
 
+<h2 id="move-frame-and-physics-code">Move frame and physics code</h2>
+<p>When bringing code from another engine, start with what each callback does. Move frame-time input and visual logic into <code>onFrame(dt)</code>, simulation requests into <code>onFixedUpdate(dt)</code>, and code that reads resolved physics into <code>onPostPhysics(dt)</code>.</p>
+<p>Zenith's frame hook runs before its fixed steps. In Defold's documented fixed-timestep loop, the fixed callback runs before the variable frame callback. If one callback writes a value that another reads, check whether the consumer should see the new value in the current frame or the next. <a href="compare-languages.html#compare-game-loops">Game loop comparison</a> · <a href="https://defold.com/manuals/script/">Defold script callbacks</a></p>
+<p>For a one-shot action that must happen during simulation, set a pending flag in <code>onFrame()</code>. Consume and clear it inside the first eligible fixed step. A frame with zero steps leaves it pending, and subsequent steps in the same frame see it cleared. Use a queue if several distinct actions need to survive before any step can consume them.</p>
+
+<h2 id="run-a-frame-timing-example">Run a frame timing example</h2>
+<p>This headless example queues one pickup in the first frame. It advances the scene by 10 milliseconds and then 30 milliseconds with a 20-millisecond fixed step. The first frame queues the action with zero fixed steps. The second frame runs two steps and consumes the pickup once.</p>
+{{example:frame-steps.zen}}
+<pre><code>Frame 1 steps: 0
+Frame 1 pickups: 0
+Frame 2 steps: 2
+Frame 2 pickups: 1
+Distance: 0.400000</code></pre>
+<p>Download <a href="source/frame-steps.zen" download>frame-steps.zen</a> and use the <a href="first-program.html#compile-and-run">native build steps</a> with <code>frame-steps</code> in place of <code>hello</code>. This example calls <code>updateFrame()</code> directly. Your game's <code>scene.run()</code> host advances the scene automatically.</p>
+
 <h2 id="timing-settings">Native timing settings</h2>
 <div class="table-wrap">
 <table>
@@ -21,6 +36,7 @@
 </table>
 </div>
 <p>Use <code>lastSubstepCount()</code> to see the most recent step count and <code>framesWithDroppedSteps()</code> to detect frames that hit the catch-up limit.</p>
+<p>If you're porting code from another engine, match each callback by purpose and check its order relative to physics. See the <a href="compare-languages.html#compare-game-loops">game loop comparison</a> for Godot, Unity, Unreal, and Defold.</p>
 
 <h2 id="draw-and-shutdown">Draw and shut down</h2>
 <p>Use <code>onDraw(canvas, alpha)</code> to draw a canvas overlay. The <code>alpha</code> argument is the interpolation fraction between fixed steps. The engine can also draw world entities if automatic world rendering is enabled.</p>

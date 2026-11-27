@@ -1,0 +1,8 @@
+{
+  "name": "zenith-docs",
+  "private": true,
+  "scripts": {
+    "docs": "python ../../scripts/build_docs.py && node ../../scripts/serve_docs.mjs",
+    "docs:serve": "node ../../scripts/serve_docs.mjs"
+  }
+}

@@ -1,16 +1,6 @@
 import std.io;
-
-@library("builtin")
-foreign "C" {
-    Bool isKeyPressed(String key);
-    Bool wasKeyPressed(String key);
-    Float getAxis(String negativeKey, String positiveKey);
-    Float getMouseDeltaX();
-    Float getMouseDeltaY();
-    Bool setMouseCaptured(Bool captured);
-    Void clearGameInput();
-    Void requestGameExit();
-}
+import std.input;
+import std.game;
 
 class InteractiveScene3D() implements Scene {
     EntityId camera;

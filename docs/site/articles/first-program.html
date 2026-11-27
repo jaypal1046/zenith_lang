@@ -4,12 +4,10 @@
 <p><code>import std.io;</code> brings in console I/O. The compiler uses <code>main()</code> as the entry point. Its return type, <code>Void</code>, means it returns no value.</p>
 
 <h2 id="compile-and-run">Compile and run</h2>
-<p>Run these commands from the repository root. The first command generates C++. The second compiles that file with the SDK headers and Windows libraries.</p>
-<pre data-language="PowerShell"><code>.\zenith.exe hello.zen -target cpp -o hello.cpp
-g++ -std=c++17 -Iinclude hello.cpp -o hello.exe -lwinhttp -lws2_32 -lopengl32 -lgdi32 -luser32
-.\hello.exe</code></pre>
+<p>Run this command from the repository root. Zenith generates C++, builds the native executable, and runs it.</p>
+<pre data-language="PowerShell"><code>.\zenith.exe run hello.zen</code></pre>
 <p>The program prints the following line.</p>
 <pre><code>Hello, Zenith!</code></pre>
 
 <h2 id="try-a-change">Try a change</h2>
-<p>Change the text inside <code>println()</code> and run the three commands again. The final line is printed by the native executable. Next, follow <a href="first-game.html">your first game</a> to give the program a scene and a window.</p>
+<p>Change the text inside <code>println()</code> and run the same command again. Next, follow <a href="first-game.html">your first game</a> to give the program a scene and a window.</p>

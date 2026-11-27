@@ -1,17 +1,39 @@
 <h2 id="held-keys">Read held keys</h2>
-<p>Use held-key state for continuous movement. An axis combines two keys into a value from −1 to 1. For example, <code>getAxis("a", "d")</code> is −1 while A is held alone, 1 while D is held alone, and 0 if both or neither are held.</p>
-<pre data-language="Zenith"><code>@library("builtin")
-foreign "C" {
-    Bool isKeyPressed(String key);
-    Bool wasKeyPressed(String key);
-    Bool wasKeyReleased(String key);
-    Float getAxis(String negativeKey, String positiveKey);
+<p>Put <code>import std.input;</code> at the top of your file. Zenith adds the module's functions to the file scope, so you can call them directly.</p>
+<pre data-language="Zenith"><code>import std.input;
+
+Float horizontalMovement() {
+    return getAxis("a", "d");
 }</code></pre>
-<p>Declare the built-ins you use near the top of your source file. See the complete <a href="first-game.html#draw-and-move-a-sprite">Move a Square</a> example for axis-based movement.</p>
+<p><code>getAxis(negativeKey, positiveKey)</code> returns −1 when only the first key is held, 1 when only the second is held, and 0 when both or neither are held. For frame-based movement, multiply the axis by speed and elapsed seconds. See <a href="first-game.html#draw-and-move-a-sprite">Move a Square</a> for a complete scene.</p>
+
+<h2 id="input-functions">Input functions</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Function</th><th scope="col">Behavior</th><th scope="col">Target</th></tr></thead>
+  <tbody>
+    <tr><td><code>getAxis(negativeKey, positiveKey)</code></td><td>Read two opposing keys as a <code>Float</code>.</td><td>Native and browser</td></tr>
+    <tr><td><code>isKeyPressed(key)</code></td><td>Check whether a key is currently held.</td><td>Native and browser</td></tr>
+    <tr><td><code>wasKeyPressed(key)</code>, <code>wasKeyReleased(key)</code></td><td>Check whether a key changed state this frame.</td><td>Native and browser</td></tr>
+    <tr><td><code>getMouseX()</code>, <code>getMouseY()</code></td><td>Read pointer position in canvas coordinates.</td><td>Native and browser</td></tr>
+    <tr><td><code>getMouseDeltaX()</code>, <code>getMouseDeltaY()</code>, <code>getMouseWheel()</code></td><td>Read mouse movement or wheel input.</td><td>Native</td></tr>
+    <tr><td><code>setMouseCaptured(captured)</code>, <code>isWindowFocused()</code>, <code>clearGameInput()</code></td><td>Manage capture, check focus, or clear input state.</td><td>Native</td></tr>
+  </tbody>
+</table>
+</div>
+<p>The WebAssembly target does not currently support <code>std.input</code>. Select the <code>web</code> target for browser input.</p>
 
 <h2 id="key-edges">React to a key press or release</h2>
 <p><code>wasKeyPressed()</code> and <code>wasKeyReleased()</code> report transitions for the current frame. Use a press for toggles such as pause or for actions you want to trigger once. Key names can differ by target. The <a href="source/gameplay_input.zen">gameplay input example</a> uses <code>"Space"</code> on native and <code>" "</code> on the web.</p>
+<p>Read the edge in <code>onFrame()</code>. When the effect needs a physics step, keep a pending request until <code>onFixedUpdate()</code> consumes it. The <a href="scenes.html#run-a-frame-timing-example">frame timing example</a> shows what happens when one frame has zero steps and the next has two.</p>
 
 <h2 id="mouse-capture">Manage mouse capture</h2>
-<p>Motor Hall uses <code>setMouseCaptured()</code> and mouse deltas for free look on Windows. Capture can fail when the window is unfocused or the pointer is outside the capture area. Focus the window and place the pointer inside before retrying. Motor Hall releases capture on pause or focus loss.</p>
+<p>Motor Hall uses <code>setMouseCaptured(true)</code> and mouse deltas for free look on Windows. Check that capture returns <code>true</code> before using mouse deltas for aim. Capture can fail when the window is unfocused or the pointer is outside the capture area. Motor Hall releases capture on pause or focus loss.</p>
 <p><a href="examples.html#motor-hall">Run Motor Hall and try the controls</a>.</p>
+<p>See <a href="camera-controls.html">camera controls and aim settings</a> for the capture and pause sequence, sensitivity keys, and save behavior.</p>
+
+<h2 id="run-the-input-examples">Run the input examples</h2>
+<p>Run either command from the Windows checkout after <a href="install.html#build-the-compiler">building Zenith</a>. The first opens Move a Square on the desktop. The second opens the gameplay input demo in your browser.</p>
+<pre data-language="PowerShell"><code>.\zenith.exe run docs/site/snippets/move-square.zen
+.\zenith.exe run examples/game_sdk/gameplay_input.zen -d web</code></pre>
+<p>Use WASD to move. In the browser demo, watch the axis values while pressing A and D, then tap Space and check the press and release messages. You can also <a href="examples.html#browser-demo">run the demo here</a>.</p>

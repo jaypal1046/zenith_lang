@@ -1,17 +1,17 @@
 <h2 id="iterate-on-a-game">Iterate on a game</h2>
+<p>Run <code>zenith dev</code> from the project directory to launch a debug build and watch source changes.</p>
 <ol>
   <li>Make a small change in <code>lib/main.zen</code>.</li>
-  <li>Run the generated desktop build from the project root.</li>
-  <li>Exercise the changed behavior in the game, then use the harness for a repeatable scene check.</li>
+  <li>Save the file. The game restarts after the new build succeeds.</li>
+  <li>Exercise the changed behavior, then run <code>zenith test</code> for a repeatable scene check.</li>
 </ol>
-<p>The CLI also has a watch path for compiler iteration. From the repository root, try the transpile flow on a source example.</p>
-<pre data-language="PowerShell"><code>.\zenith.exe dev examples/game_sdk/gameplay_input.zen -target web --profile debug --flow transpile</code></pre>
-<p>The target determines what gets generated. Use the native desktop build when the change depends on Windows input, graphics, or device behavior.</p>
+<p>Use <code>zenith dev --target web</code> to regenerate browser output on each save. Press Ctrl+C to end the development session.</p>
 
 <h2 id="editor-tooling">Use editor tooling</h2>
 <p>The repository includes a VS Code extension and a language server. Run <code>zenith lsp</code> to start its stdio server for an editor client. Use <code>zenith format &lt;file.zen&gt;</code> to print formatted code and add <code>-w</code> when you want to update the file.</p>
 
 <h2 id="diagnose-a-build">Diagnose a build</h2>
+<p>Run <code>zenith doctor</code> to check for the C++ toolchain and Zenith SDK headers.</p>
 <div class="table-wrap">
 <table>
   <thead><tr><th scope="col">Where it fails</th><th scope="col">What to check</th></tr></thead>

@@ -1,0 +1,59 @@
+<h2 id="compare-language-syntax">Compare language syntax</h2>
+<p>The language defines declarations and operators. The engine defines callbacks such as per-frame and physics updates. The table pairs each language with a common game-engine workflow.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Language and workflow</th><th scope="col">Declare a score</th><th scope="col">Remainder and Boolean conditions</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Zenith with Zenith SDK</th><td><code>Int score = 0;</code> or <code>let score = 0;</code></td><td>The current parser rejects <code>%</code>. Store <code>&amp;&amp;</code> or <code>||</code> in a <code>let</code> variable before using the result in <code>if</code>. <a href="index.html#operators">Zenith operators</a></td></tr>
+    <tr><th scope="row">GDScript with Godot</th><td><code>var score: int = 0</code> or <code>var score := 0</code></td><td>Use integer <code>%</code> and Boolean <code>and</code>, <code>or</code>, and <code>not</code>. <a href="https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/gdscript_basics.html">GDScript reference</a> · <a href="https://docs.godotengine.org/en/stable/tutorials/scripting/gdscript/static_typing.html">Godot static typing</a></td></tr>
+    <tr><th scope="row">C# with Unity</th><td><code>int score = 0;</code> or local <code>var score = 0;</code></td><td>Use <code>%</code> and place Boolean <code>&amp;&amp;</code> or <code>||</code> directly in a condition. <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/declarations">Declarations</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/arithmetic-operators">Arithmetic</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/boolean-logical-operators">Logic</a></td></tr>
+    <tr><th scope="row">C++ with Unreal</th><td><code>int score = 0;</code> or <code>auto score = 0;</code></td><td>Use integral <code>%</code> and <code>&amp;&amp;</code> or <code>||</code> for built-in logical expressions. <a href="https://en.cppreference.com/cpp/language/auto">Type deduction</a> · <a href="https://en.cppreference.com/cpp/language/operator_arithmetic">Arithmetic</a> · <a href="https://en.cppreference.com/cpp/language/operator_logical">Logic</a></td></tr>
+    <tr><th scope="row">Lua with Defold</th><td><code>local score = 0</code> gives a local variable with a numeric value.</td><td>Use <code>%</code> and <code>and</code>, <code>or</code>, and <code>not</code>. Variables can hold values of different types over time. <a href="https://defold.com/manuals/lua/">Lua in Defold</a> · <a href="https://www.lua.org/manual/5.1/manual.html#2.5.1">Lua operator reference</a></td></tr>
+  </tbody>
+</table>
+</div>
+<p>Lua conditions use truthiness. Only <code>false</code> and <code>nil</code> count as false, so a score of zero satisfies <code>if score then</code>. In Zenith, write the comparison you intend, such as <code>if (score &gt; 0)</code>. <a href="https://www.lua.org/manual/5.1/manual.html#2.5.3">Lua logical operators</a></p>
+
+<h2 id="translate-a-gate-rule">Translate a gate rule</h2>
+<p>The gate opens when at least one token remains after forming groups of three, or when the player has an override. Assume the token count is a nonnegative integer. The fragments below illustrate the condition for each language.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Language</th><th scope="col">Condition</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">C# and C++</th><td><code>if (tokens % 3 &gt; 0 || hasOverride)</code></td></tr>
+    <tr><th scope="row">GDScript</th><td><code>if tokens % 3 &gt; 0 or has_override:</code></td></tr>
+    <tr><th scope="row">Lua</th><td><code>if tokens % 3 &gt; 0 or has_override then</code></td></tr>
+    <tr><th scope="row">Zenith</th><td>Compute the remainder with native integer arithmetic. Store <code>let openGate = hasLooseTokens || hasOverride;</code> and branch on <code>openGate</code>.</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Run the complete Zenith version on the native C++ target. Download <a href="source/gate-rule.zen" download>gate-rule.zen</a> and follow the <a href="first-program.html#compile-and-run">native build steps</a> with <code>gate-rule</code> in place of <code>hello</code>.</p>
+{{example:gate-rule.zen}}
+<pre><code>Gate ready
+Gate waiting
+Gate ready</code></pre>
+<p>The first check opens with a spare token. The second waits because all six tokens fit into groups. The override opens the third check. Separate arithmetic statements preserve the intended evaluation order in the current Zenith C++ backend.</p>
+<p>When porting wraparound logic, test negative values separately. Lua 5.1's floor-based <code>-5 % 3</code> gives <code>1</code>. C# integer remainder for the same expression gives <code>-2</code>. The gate example uses nonnegative token counts. <a href="https://www.lua.org/manual/5.1/manual.html#2.5.1">Lua arithmetic</a> · <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/arithmetic-operators#integer-remainder">C# integer remainder</a></p>
+
+<h2 id="compare-game-loops">Compare game loops</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Engine workflow</th><th scope="col">Variable frame update</th><th scope="col">Physics or fixed-step update</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Zenith</th><td><code>onFrame(dt)</code> on the scene.</td><td><code>onFixedUpdate(dt)</code> before automatic physics and <code>onPostPhysics(dt)</code> after it. <a href="scenes.html">Scene lifecycle</a></td></tr>
+    <tr><th scope="row">Godot</th><td><code>_process(delta)</code> on a node.</td><td><code>_physics_process(delta)</code> at fixed intervals. <a href="https://docs.godotengine.org/en/stable/tutorials/scripting/idle_and_physics_processing.html">Godot processing guide</a></td></tr>
+    <tr><th scope="row">Unity</th><td><code>Update()</code> on a <code>MonoBehaviour</code>, with <code>Time.deltaTime</code> for elapsed time.</td><td><code>FixedUpdate()</code> participates in the physics update loop. <a href="https://docs.unity3d.com/6000.0/Documentation/ScriptReference/MonoBehaviour.Update.html">Update</a> · <a href="https://docs.unity3d.com/6000.0/Documentation/ScriptReference/MonoBehaviour.FixedUpdate.html">FixedUpdate</a></td></tr>
+    <tr><th scope="row">Unreal</th><td><code>AActor::Tick(float DeltaSeconds)</code> for an actor configured to tick.</td><td>Tick groups position work relative to physics. Select the appropriate group or physics API for that behavior. <a href="https://dev.epicgames.com/documentation/en-us/unreal-engine/actor-ticking-in-unreal-engine">Unreal actor ticking</a></td></tr>
+    <tr><th scope="row">Defold</th><td><code>update(self, dt)</code> on a script component.</td><td><code>fixed_update(self, dt)</code> when fixed update and physics timestep settings are enabled. <a href="https://defold.com/manuals/script/">Defold script callbacks</a></td></tr>
+  </tbody>
+</table>
+</div>
+<p>Map callbacks by purpose, then check ordering. Zenith calls <code>onFrame()</code> before its fixed steps. Defold's documented order puts <code>fixed_update()</code> before <code>update()</code> when fixed timestep is enabled. This matters when a frame callback changes a value read by physics in the same frame. <a href="scenes.html#fixed-updates">Zenith fixed steps</a> · <a href="https://defold.com/manuals/script/">Defold callback order</a></p>
+
+<h2 id="move-an-existing-game-rule">Move an existing game rule</h2>
+<ol>
+  <li>Start with input and output values you can check in a console. Translate the types, operators, and conditions.</li>
+  <li>Move persistent values into <a href="classes.html">scene fields</a>. Use <code>onLoad()</code> for setup and <code>onFrame(dt)</code> for frame-time logic and input edges.</li>
+  <li>Put fixed-step simulation in <code>onFixedUpdate(dt)</code>. Check collisions, pause, and focus using the <a href="testing.html">Zenith testing guide</a>.</li>
+</ol>
+<p>Continue with <a href="first-game.html">your first game</a> for a complete Zenith scene with input, timing, and a sprite.</p>

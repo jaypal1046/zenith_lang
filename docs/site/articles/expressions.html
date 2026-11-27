@@ -1,0 +1,67 @@
+<h2 id="operators">Operators and loops</h2>
+<p id="build-an-expression">An expression produces a value. In <code>Int next = index + 1;</code>, the addition produces an integer and the declaration stores it. In <code>Bool reachedGoal = total &gt;= 12;</code>, the comparison produces a Boolean.</p>
+
+<h2 id="arithmetic-operators">Arithmetic operators</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Operator</th><th scope="col">Example</th><th scope="col">Meaning or result</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>+</code></th><td><code>10 + 3</code></td><td>Addition gives <code>13</code>. With strings, <code>+</code> joins text.</td></tr>
+    <tr><th scope="row"><code>-</code></th><td><code>10 - 3</code></td><td>Subtraction gives <code>7</code>. Prefix <code>-value</code> changes the sign.</td></tr>
+    <tr><th scope="row"><code>*</code></th><td><code>10 * 3</code></td><td>Multiplication gives <code>30</code>.</td></tr>
+    <tr><th scope="row"><code>/</code></th><td><code>10 / 3</code> and <code>10.0 / 4.0</code></td><td>The native C++ target gives integer <code>3</code> for the first and fractional <code>2.5</code> for the second.</td></tr>
+    <tr><th scope="row"><code>%</code></th><td><code>10 % 3</code></td><td>Remainder syntax is currently rejected by the parser. See the native workaround below.</td></tr>
+  </tbody>
+</table>
+</div>
+<p>On the native C++ target, calculate the remainder by dividing with integer operands, multiplying the quotient by the divisor, and subtracting that product from the original number. Store each step separately as in the example below. The result for <code>10</code> and <code>3</code> is <code>1</code>. Check for a zero divisor and use operands whose quotient fits in <code>Int</code>.</p>
+<p>Test negative values when porting wraparound logic. For a dividend of <code>-5</code> and divisor of <code>3</code>, the native Zenith workaround gives <code>-2</code>, the same as C# integer remainder. Lua 5.1's floor-based modulo gives <code>1</code>. The two results are useful for different rules, so check which result your game expects before translating a looped index or tile coordinate. <a href="https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/arithmetic-operators#integer-remainder">C# integer remainder</a> · <a href="https://www.lua.org/manual/5.1/manual.html#2.5.1">Lua arithmetic</a></p>
+<p>Use intermediate variables when evaluation order matters. The current C++ backend can drop parentheses from nested arithmetic. For example, <code>10 - (3 - 2)</code> currently produces <code>5</code> on that target. Store <code>3 - 2</code> in its own variable first, then subtract that variable from <code>10</code> to get <code>9</code>.</p>
+
+<h2 id="assignment-and-comparison">Assignment and comparison</h2>
+<p><code>score = 10;</code> assigns a value. <code>score == 10</code> tests equality and returns a <code>Bool</code>. The other comparisons are <code>!=</code>, <code>&lt;</code>, <code>&lt;=</code>, <code>&gt;</code>, and <code>&gt;=</code>. Use matching operand types in comparisons.</p>
+<p>For a numeric variable, <code>score += 3;</code> adds and stores the result. <code>-=</code>, <code>*=</code>, and <code>/=</code> do the same for subtraction, multiplication, and division.</p>
+
+<h2 id="logical-operators">Logical operators</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">Operator</th><th scope="col">Meaning</th><th scope="col">Example</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>&amp;&amp;</code></th><td>AND. True when both operands are true.</td><td><code>let both = hasKey &amp;&amp; doorOpen;</code></td></tr>
+    <tr><th scope="row"><code>||</code></th><td>OR. True when at least one operand is true.</td><td><code>let either = hasKey || doorOpen;</code></td></tr>
+    <tr><th scope="row"><code>!</code></th><td>NOT. Reverses a Boolean.</td><td><code>if (!doorOpen) { ... }</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p>For <code>&amp;&amp;</code> and <code>||</code>, first store the result with <code>let</code>, then test that Boolean in <code>if</code>. The same compound expression written directly inside <code>if (...)</code> currently fails the compiler's Boolean condition check. When combining comparisons, give each comparison its own Boolean variable before combining them.</p>
+<pre data-language="Zenith"><code>Int tokens = 3;
+Bool hasOverride = false;
+Bool hasTokens = tokens &gt; 0;
+let canOpen = hasTokens || hasOverride;
+if (canOpen) {
+    println("Gate ready");
+}</code></pre>
+<p>See <a href="compare-languages.html#translate-a-gate-rule">the gate rule example</a> for a port that uses both the integer remainder workaround and a Boolean condition.</p>
+
+<h2 id="run-the-operator-example">Run the operator example</h2>
+<p>Download <a href="source/operators.zen" download>operators.zen</a> and follow the <a href="first-program.html#compile-and-run">native build steps</a> with <code>operators</code> in place of <code>hello</code>.</p>
+{{example:operators.zen}}
+<pre><code>Sum: 13
+Difference: 7
+Product: 30
+Integer quotient: 3
+Fractional quotient: 2.500000
+Integer remainder: 1
+Negative remainder: -2
+Grouped subtraction: 9
+Negated difference: -7
+AND result: false
+OR result: true</code></pre>
+
+<h2 id="skip-and-stop-iterations">Skip and stop iterations</h2>
+<p><code>while</code> checks its condition before each iteration. <code>continue</code> skips the rest of the current iteration and returns to the condition. <code>break</code> exits the loop. This example increments its counter before <code>continue</code> so skipping an item still makes progress.</p>
+{{example:expressions.zen}}
+<p>Use the <a href="first-program.html#compile-and-run">native build steps</a> with <a href="source/expressions.zen" download>expressions.zen</a>. Replace <code>hello</code> in the commands with <code>expressions</code>. The result is <code>Goal reached at 12</code>. The loop adds 1, 2, 4, and 5.</p>
+
+<h2 id="build-output-text">Build output text</h2>
+<p>Use <code>String(result)</code> when you want an explicit conversion from an integer to text. The example concatenates the label and the converted result before calling <code>println()</code>.</p>

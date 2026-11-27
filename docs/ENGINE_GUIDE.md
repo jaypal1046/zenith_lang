@@ -10,10 +10,10 @@ From the repository root on Windows, make sure GCC is available on PATH. Then ru
 .\build.bat
 .\zenith.exe create my_game
 Set-Location my_game
-.\desktop\build.bat
+..\zenith.exe run
 ```
 
-The game template is the default. Edit `lib/main.zen` in the new project and rerun its desktop script. Put game assets under `assets/`, and resolve asset paths relative to the project root. The desktop script starts the game there.
+The game template is the default. Edit `lib/main.zen` in the new project and rerun the game from that folder. Put game assets under `assets/` and resolve asset paths relative to the project root.
 
 Run `.\tests\run_gameplay_harness.bat` from the game project to exercise fixed updates, debug output, and inspector behavior without opening a game window.
 
@@ -57,7 +57,7 @@ Void onFrame(dt: Float) {
 
 ## Input, assets, and background work
 
-- **Input**. Use `getAxis` for opposing keys and `wasKeyPressed` for a press during the current frame. The Motor Hall example shows native mouse capture, focus handling, and camera-relative movement.
+- **Input**. Add `import std.input;` at the top of the source file. Use `getAxis("a", "d")` for movement and `wasKeyPressed("r")` to trigger a restart once per press. The complete Move a Square scene is in `docs/site/snippets/move-square.zen`. The Motor Hall example shows mouse capture and camera-relative movement.
 - **3D assets**. The textured sample uses an OBJ mesh and an uncompressed 24-bit BMP texture. The renderer owns its GPU texture cache. Scene code can request a preload before assigning the texture path.
 - **Async tasks**. Scene-owned work delivers completion callbacks on the engine thread. Use `readFileAsync`, `loadMeshAsync`, and `preloadTexture3DAsync` in the Windows native path when appropriate. Use `awaitFuture` to observe a `Future<String>` from a scene. A pending language `await` on the game-loop thread is rejected because waiting there would stall frames.
 
@@ -96,4 +96,8 @@ The first command runs the headless Windows suite. The second adds native window
 
 ## Build the documentation website
 
-Build the Zenith compiler, then run `python scripts/build_docs.py` from the checkout. Open `build/docs-site/index.html` directly or serve it with `python -m http.server 8000 --bind 127.0.0.1 --directory build/docs-site` and visit `http://127.0.0.1:8000/`. The site includes tutorials, reference pages, search, and a compiled browser demo. Edit articles under `docs/site/articles/` and runnable tutorial snippets under `docs/site/snippets/`, then rebuild.
+Build the Zenith compiler, then run `npm run docs` from the checkout with Python 3 and Node.js 20 or newer on PATH. Open [http://127.0.0.1:8000/](http://127.0.0.1:8000/) and press Ctrl+C to stop the server. The server uses Node.js built-ins, so you can run it immediately.
+
+Use `npm run docs:serve` or `node scripts/serve_docs.mjs` to serve an existing build. Choose another port with `npm run docs:serve -- --port 8080`. To generate the files without serving them, run `python scripts/build_docs.py` and open `build/docs-site/index.html` directly.
+
+Edit articles under `docs/site/articles/` and runnable tutorial snippets under `docs/site/snippets/`. Rebuild to update the tutorials, reference pages, search, and compiled browser demo.

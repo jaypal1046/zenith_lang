@@ -36,10 +36,11 @@ GROUPS = (
     ("Get started", (
         ("overview", "Zenith documentation", "Build games with the Zenith language and runtime. Start with the tutorials, then use the language and SDK references as you write your own scenes."),
         ("install", "Install Zenith", "Set up GCC and build the Zenith compiler from source on Windows."),
-        ("first-program", "Write your first program", "Write a Zenith program, generate C++, and run the result on Windows."),
+        ("first-program", "Write your first program", "Write and run a Zenith program from the terminal."),
         ("first-game", "Build your first game", "Create a game project, draw a square, and move it with the keyboard."),
         ("collect-tokens", "Build a token collection game", "Build a complete 2D game with scoring, trigger detection, a win screen, and restart."),
         ("first-3d", "Build your first 3D scene", "Run a textured 3D scene, add lighting, and trace missing geometry or textures."),
+        ("compare-languages", "Compare game programming languages", "Translate syntax and game-loop concepts from GDScript, Unity C#, Unreal C++, and Defold Lua to Zenith."),
     )),
     ("Language", (
         ("language", "Language basics", "Learn how Zenith declares variables, defines functions, and controls execution."),
@@ -51,13 +52,18 @@ GROUPS = (
     ("Game development", (
         ("scenes", "Scene lifecycle", "Learn when the native host loads a scene, processes input, steps physics, and draws."),
         ("world", "Entities and prefabs", "Work with components, hierarchies, prefab builders, and streamed scene groups."),
+        ("streaming", "Build a reusable scene region", "Register a prefab, load a region, and check entity ownership after unloading."),
         ("input", "Keyboard and mouse input", "Read key state, respond to transitions, and manage mouse capture."),
+        ("camera-controls", "Camera controls and aim settings", "Follow Motor Hall's input flow for mouse look, focus loss, pause, and aim settings."),
         ("physics", "Physics and movement", "Set up colliders, move a character, and query the world."),
         ("rendering", "Cameras and rendering", "Draw 2D and 3D worlds and use the lighting and animation paths demonstrated by Motor Hall."),
         ("assets", "Load and render assets", "Resolve game asset paths, draw a textured 3D mesh, and load assets asynchronously."),
+        ("asset-workflow", "Build an asset bundle", "Import a texture, organize it in a bundle, bake metadata, and inspect budget usage."),
+        ("animation", "Author a 3D animation", "Read and edit Zenith's text rig format, bind it to a mesh, and play a clip."),
         ("hud", "Canvas and game UI", "Draw a HUD with the native scene callback and find the game's UI helpers."),
         ("audio", "Audio", "Use scene audio sources and distinguish playback from mixing and spatial calculations."),
         ("systems", "Gameplay systems", "Find existing gameplay helpers for state, events, AI, world building, and presentation."),
+        ("native-gameplay", "Native gameplay state and saves", "Use the C++ state stack, event bus, and key-value saves in a headless example."),
         ("examples", "Examples", "Try compiled demos and browse Zenith game sources by filename."),
     )),
     ("Tools and deployment", (
@@ -73,6 +79,7 @@ GROUPS = (
         ("cli", "CLI reference", "Find the syntax for project, compiler, asset, package, and editor commands."),
         ("sdk-index", "Native SDK header index", "Browse every game header in this checkout and open its local source."),
         ("architecture", "Engine architecture", "Trace a Zenith program from parsing and code generation to the platform runtime and game loop."),
+        ("compiler-development", "Develop the compiler and runtime", "Trace a compiler change across type checking and code generation, and verify its behavior."),
     )),
 )
 
@@ -179,6 +186,7 @@ def render_scene_signatures():
 
 def render_pages(stage, sources):
     template = Template((SITE / "index.html").read_text(encoding="utf-8-sig"))
+    operator_guide = (SITE / "articles" / "expressions.html").read_text(encoding="utf-8")
     entries = [page for _, pages in GROUPS for page in pages]
     search_index = []
 
@@ -196,6 +204,8 @@ def render_pages(stage, sources):
     for group, pages in GROUPS:
         for slug, title, summary in pages:
             source = (SITE / "articles" / f"{slug}.html").read_text(encoding="utf-8")
+            if slug == "overview":
+                source = source.replace("{{operator-guide}}", operator_guide)
             content = SNIPPET.sub(snippet, source)
             headings = list(HEADING.finditer(content))
             outline, inline_outline = render_outline([match.groups() for match in headings])
@@ -226,6 +236,19 @@ def render_pages(stage, sources):
     (stage / "search-index.js").write_text(
         "window.zenithDocsIndex = " + json.dumps(search_index + header_entries + example_entries + signature_entries,
                                                ensure_ascii=True) + ";\n", encoding="utf-8")
+    (stage / "expressions.html").write_text("""<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Operators and loops | Zenith Documentation</title>
+  <link rel="canonical" href="index.html">
+  <script>location.replace("index.html" + (location.hash || "#operators"));</script>
+</head>
+<body>
+  <p><a href="index.html#operators">Read Operators and loops on the Zenith homepage</a>.</p>
+</body>
+</html>
+""", encoding="utf-8")
 
 
 def replace_catalogs(content, catalogs):

@@ -1,7 +1,4 @@
-@library("builtin")
-foreign "C" {
-    Float getAxis(String negativeKey, String positiveKey);
-}
+import std.input;
 
 class MoveSquare() implements Scene {
     EntityId square;

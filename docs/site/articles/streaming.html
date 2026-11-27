@@ -1,0 +1,15 @@
+<h2 id="run-the-region-example">Run the region example</h2>
+<p>This example creates a room with a beacon and a child marker, then unloads the room. A camera created before the room stays alive. Everything runs in a console so you can inspect ownership without opening a game window.</p>
+<p>Download <a href="source/stream-region.zen" download>stream-region.zen</a> into the repository root. Run the <a href="first-program.html#compile-and-run">native build commands</a> with <code>stream-region</code> in place of <code>hello</code>.</p>
+{{example:stream-region.zen}}
+
+<h2 id="register-a-prefab-and-stream">Register a prefab and stream</h2>
+<p><code>scene.load()</code> runs <code>onLoad()</code>, which registers two callbacks. The prefab callback receives the root <code>EntityId</code> and configures its sprite. The stream callback receives the instance name and uses it to name the beacon and its child. Another instance can reuse the same callback with a different name.</p>
+
+<h2 id="check-ownership">Check ownership after unloading</h2>
+<pre><code>East entities: 2
+Beacon children: 1
+Beacon removed
+Camera preserved</code></pre>
+<p>The load call takes the registered stream name and an instance name. Unload takes the instance name. The room owns its new entities, while the camera predates the load. Check <code>isEntityAlive()</code> before using an ID that belonged to an unloaded room, and reacquire IDs when loading a fresh instance.</p>
+<p>The runtime rejects a load for an unknown stream or a duplicate instance. Use <code>isSceneStreamLoaded()</code> to inspect the current state. For deeper ownership cases, see <code>tests/runtime/test_scene_streaming_layers.cpp</code> in the checkout.</p>

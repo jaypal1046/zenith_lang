@@ -1,0 +1,26 @@
+<h2 id="create-an-asset-lab">Create an asset lab</h2>
+<p>Use a separate folder to practice the asset CLI with the car texture from the 3D sample. From the Windows repository root, run the following commands. The working folder holds the copied source, an imported copy, the database, and baked metadata.</p>
+<pre data-language="PowerShell"><code>$zenith = (Resolve-Path .\zenith.exe).Path
+New-Item -ItemType Directory -Force build\asset-lab | Out-Null
+Copy-Item examples\assets\city_car\car.bmp build\asset-lab\car.bmp
+Set-Location build\asset-lab</code></pre>
+
+<h2 id="import-and-bundle">Import and bundle the texture</h2>
+<pre data-language="PowerShell"><code>&amp; $zenith assets import car.bmp --group showroom --bundle motor-hall --db assets.db
+&amp; $zenith assets list --db assets.db
+&amp; $zenith assets bundle list motor-hall --db assets.db</code></pre>
+<p>The import copies the BMP under <code>assets/imported/textures/</code> and records where it came from. The group is a metadata label. The bundle tracks which imported assets belong together. The bundle list should show one asset after the first import.</p>
+<p>The database path belongs to the current folder. Use the same <code>--db</code> argument for every command you want to operate on that database. Use <code>--out</code> on import if your project needs a specific destination file path.</p>
+
+<h2 id="bake-a-manifest">Bake a metadata manifest</h2>
+<pre data-language="PowerShell"><code>&amp; $zenith assets bake --out assets.json --db assets.db
+Get-Content assets.json</code></pre>
+<p>The JSON records the imported path, source, and bundle. Keep the BMP itself alongside the metadata required by your project. In a scene launched from this folder, the imported path can serve as <code>mesh3D(entity).texturePath</code> for the sample renderer.</p>
+
+<h2 id="inspect-budgets-and-changes">Inspect budgets and changes</h2>
+<pre data-language="PowerShell"><code>&amp; $zenith assets budget set texture 1048576 --db assets.db
+&amp; $zenith assets budget status --db assets.db
+&amp; $zenith assets poll --db assets.db</code></pre>
+<p>The texture budget here is 1 MiB in the asset database. Budget status reports the resource manager's accounting. The OpenGL 3D cache has its own budget and usage counters, so check those independently when investigating GPU memory.</p>
+<p>With no assets loaded into that CLI process, expect <code>Texture budget=1048576 usage=0</code> after these commands. The import records metadata and copies a file. Live runtime usage comes from loaded resources.</p>
+<p><code>poll</code> checks imported sources for changes. Use <code>assets reload --dirty --db assets.db</code> against the same database when you want to reload records marked dirty. See <a href="cli.html#manage-assets">the asset command reference</a> and <a href="assets.html#background-task-callbacks">background loading</a> for the runtime side of the workflow.</p>

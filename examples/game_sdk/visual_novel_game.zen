@@ -1,10 +1,5 @@
 import std.io;
-
-@library("builtin")
-foreign "C" {
-    Bool isKeyPressed(String key);
-    Bool wasKeyPressed(String key);
-}
+import std.input;
 
 class VisualNovelScene() implements Scene {
     EntityId bgEntity;

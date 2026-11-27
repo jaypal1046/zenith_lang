@@ -1,6 +1,8 @@
 #include "../../include/frontend/semantic.h"
 #include <filesystem>
 #include <functional>
+#include <iterator>
+#include <set>
 
 // Forward declaration
 static void populateTypeNode(TypeNode* type_node, const std::string& type_str);
@@ -2179,6 +2181,55 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
     return "";
 }
 
+static void addStandardModuleExports(ProgramNode& program) {
+    bool import_input = false;
+    bool import_game = false;
+    std::set<std::string> declared;
+    for (const auto& statement : program.statements) {
+        if (const auto* module = dynamic_cast<const ImportNode*>(statement.get())) {
+            if (module->kind != ImportNode::ImportKind::Module) continue;
+            import_input |= module->module_name == "std.input";
+            import_game |= module->module_name == "std.game";
+        } else if (const auto* function = dynamic_cast<const FunctionNode*>(statement.get())) {
+            declared.insert(function->function_name);
+        }
+    }
+
+    std::vector<std::unique_ptr<ASTNode>> exports;
+    auto bind = [&](const char* name, const char* result,
+                    std::initializer_list<std::pair<const char*, const char*>> parameters = {}) {
+        if (!declared.insert(name).second) return;
+        auto function = std::make_unique<FunctionNode>(std::make_unique<TypeNode>(result), name);
+        function->is_foreign = true;
+        function->foreign_abi = "C";
+        function->attributes.emplace("library", "builtin");
+        for (const auto& [type, parameter] : parameters) {
+            function->parameters.push_back(std::make_unique<VarDeclNode>(std::make_unique<TypeNode>(type), parameter));
+        }
+        exports.push_back(std::move(function));
+    };
+
+    if (import_input) {
+        bind("isKeyPressed", "Bool", {{"String", "key"}});
+        bind("wasKeyPressed", "Bool", {{"String", "key"}});
+        bind("wasKeyReleased", "Bool", {{"String", "key"}});
+        bind("getAxis", "Float", {{"String", "negativeKey"}, {"String", "positiveKey"}});
+        bind("getMouseX", "Float");
+        bind("getMouseY", "Float");
+        bind("getMouseDeltaX", "Float");
+        bind("getMouseDeltaY", "Float");
+        bind("getMouseWheel", "Float");
+        bind("isWindowFocused", "Bool");
+        bind("setMouseCaptured", "Bool", {{"Bool", "captured"}});
+        bind("clearGameInput", "Void");
+    }
+    if (import_game) bind("requestGameExit", "Void");
+
+    // Emit the bindings before game classes and functions that call them.
+    program.statements.insert(program.statements.begin(), std::make_move_iterator(exports.begin()),
+                              std::make_move_iterator(exports.end()));
+}
+
 bool SemanticAnalyzer::analyze(ProgramNode* program) {
     std::cout << "3. Running Semantic Analysis...\n";
 
@@ -2189,6 +2240,7 @@ bool SemanticAnalyzer::analyze(ProgramNode* program) {
     builtin_fns.clear();
     builtin_interfaces.clear();
     has_errors = false;
+    addStandardModuleExports(*program);
 
     // Register platform detection constants
     current_scope->define("isAndroid", "Bool");

@@ -1,0 +1,62 @@
+<h2 id="choose-the-native-helpers">Choose the native helpers</h2>
+<p>This example uses the C++ SDK directly. <code>GameStateMachine</code> controls which state updates, <code>EventBus</code> delivers gameplay notifications, and <code>SaveSystem</code> stores small key-value records. In a Zenith-authored scene, start with scene fields and callbacks as shown in the <a href="collect-tokens.html">token collection game</a>.</p>
+
+<h2 id="run-a-headless-gameplay-example">Run a headless gameplay example</h2>
+<p>From the repository root, create <code>build</code> if it is missing and save this example as <code>build/gameplay-state.cpp</code>. It pushes a pause state over a play state, pops it, publishes one score change, and reloads the score from disk.</p>
+<pre data-language="C++"><code>#include &lt;iostream&gt;
+#include &lt;vector&gt;
+#include "zenith/game/zenith_state.h"
+#include "zenith/game/zenith_event.h"
+#include "zenith/game/zenith_save_system.h"
+
+struct PlayState : zenith::IGameState {
+    explicit PlayState(int&amp; updates) : updates(updates) {}
+    void onUpdate(float) override { ++updates; }
+    void onRender() override {}
+    int&amp; updates;
+};
+
+struct PauseState : zenith::IGameState {
+    void onUpdate(float) override {}
+    void onRender() override {}
+};
+
+struct ScoreChanged : zenith::IEvent {
+    explicit ScoreChanged(int points) : points(points) {}
+    int points;
+};
+
+int main() {
+    int updates = 0;
+    zenith::GameStateMachine states;
+    states.pushState&lt;PlayState&gt;(updates);
+    states.update(0.016f);
+    states.pushState&lt;PauseState&gt;();
+    states.update(0.016f);
+    states.popState();
+    states.update(0.016f);
+
+    zenith::SaveSystem save;
+    zenith::EventBus events;
+    events.subscribe&lt;ScoreChanged&gt;([&amp;save](const ScoreChanged&amp; event) {
+        save.setInt("score", event.points);
+    });
+    events.publish(ScoreChanged(42));
+    if (!save.saveToFile("build/gameplay-score.txt")) return 1;
+
+    zenith::SaveSystem restored;
+    if (!restored.loadFromFile("build/gameplay-score.txt")) return 1;
+    std::cout &lt;&lt; "Play updates: " &lt;&lt; updates &lt;&lt; "\n";
+    std::cout &lt;&lt; "Restored score: " &lt;&lt; restored.getInt("score", 0) &lt;&lt; "\n";
+}</code></pre>
+<pre data-language="PowerShell"><code>g++ -std=c++17 -Iinclude build/gameplay-state.cpp -o build/gameplay-state.exe
+.\build\gameplay-state.exe</code></pre>
+<pre><code>Play updates: 2
+Restored score: 42</code></pre>
+
+<h2 id="reason-about-state-and-events">Reason about state and events</h2>
+<p>The stack updates only its top state. Rendering iterates a snapshot of the stack from bottom to top, so an overlay can draw above the underlying game. Enter and exit callbacks run when states are pushed, replaced, or removed. Treat callbacks as game-thread work unless your own code adds synchronization.</p>
+<p><code>publish()</code> calls matching listeners before returning. It takes a snapshot of the listener list, so subscriptions and clears during dispatch affect later publications. Keep objects captured by listeners alive until the bus stops using them.</p>
+
+<h2 id="choose-a-save-format">Choose a save format</h2>
+<p>This helper writes plain <code>key=value</code> lines to a file. Use it for small data such as a score or preference. Keep keys free of equals signs and values on one line. Full entity snapshots and save-version migrations need their own code. Inspect the resulting file when testing a save path.</p>

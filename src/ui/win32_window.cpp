@@ -6,9 +6,10 @@
 
 #ifdef _WIN32
 
+#include "zenith/ui/native_widget_factory.h"
 #include "zenith/ui/win32_window.h"
-#include "zenith/ast/ast.h"
 #include <commctrl.h>
+#include <windowsx.h>
 #include <stdexcept>
 #include <unordered_map>
 #include <memory>

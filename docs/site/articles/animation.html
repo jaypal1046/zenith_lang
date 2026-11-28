@@ -1,10 +1,23 @@
+<h2 id="inspect-a-rig">Pick a joint and preview its motion</h2>
+<p>On Windows, run this command from the Zenith checkout. The inspector opens the model with its skeleton overlaid.</p>
+<pre data-language="PowerShell"><code>.\zenith.exe devtools rig examples/assets/sdk/attendant.obj examples/assets/sdk/attendant.zanim</code></pre>
+<ol>
+  <li>Click a joint marker in the 3D view or select the same joint in the hierarchy. Right-drag to orbit, and scroll over the model to zoom.</li>
+  <li>Turn on <strong>Skin weights</strong> to see the vertices directly weighted to that joint. Use the colored axes to identify its pivot and local rotation directions.</li>
+  <li>Use the arrows below the viewport to choose <code>walk</code>. Drag the timeline to inspect a frame, then move the X, Y, or Z slider to see how an offset changes the sampled pose. <strong>Reset rotation</strong> restores the authored pose. The sliders affect only the preview.</li>
+  <li>Use <strong>Copy joint</strong> to copy the rig identifier. The inspector copies the joint name when available and the zero-based index for older, unnamed rigs. In a <code>key</code> record, use the displayed zero-based index.</li>
+</ol>
+<p>To inspect the actual pose in a running game, start a native 3D scene with <code>--inspect-rig</code> and press F3. <strong>Live</strong> displays the current clip, time, and evaluated pose while the scene keeps updating. Switch to <strong>Preview</strong> to scrub and experiment on a separate copy. Use the arrows at the top to switch rigged entities when the scene has more than one.</p>
+<pre data-language="PowerShell"><code>.\zenith.exe dev examples/game_sdk/interactive_scene_3d.zen --inspect-rig</code></pre>
+<p>In Motor Hall, the attendant starts in <code>idle</code> and plays <code>greet</code> when you use the lighting panel. Press F3 again to return to the game view.</p>
+
 <h2 id="understand-the-rig-file">Understand the rig file</h2>
 <p>The native 3D animation reader accepts a <code>.zanim</code> text file with a bone hierarchy, vertex weights, and named clips. The mesh loader expands OBJ faces into vertices. The weight records must cover that expanded vertex order. Use the same mesh revision when you bind the rig.</p>
 <div class="table-wrap">
 <table>
   <thead><tr><th scope="col">Record</th><th scope="col">Meaning</th></tr></thead>
   <tbody>
-    <tr><th scope="row"><code>bone parent x y z</code></th><td>Defines local bind translation. Use <code>-1</code> for the root. Other bones reference an earlier bone using a zero-based index.</td></tr>
+    <tr><th scope="row"><code>bone parent x y z [name]</code></th><td>Defines local bind translation and an optional, unique one-word name. Use <code>-1</code> for the root. Other bones reference an earlier bone using a zero-based index.</td></tr>
     <tr><th scope="row"><code>weight count influences bone weight ...</code></th><td>Applies one to four influences to the next <code>count</code> expanded vertices. Weights sum to one. List all bones before weights.</td></tr>
     <tr><th scope="row"><code>clip name duration</code></th><td>Starts a named clip with a positive duration in seconds.</td></tr>
     <tr><th scope="row"><code>key bone time tx ty tz rx ry rz</code></th><td>Sets a local translation offset and a rotation in degrees. Each bone's key times increase within the clip.</td></tr>

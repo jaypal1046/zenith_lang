@@ -1,32 +1,38 @@
-import std.io;
-import std.math;
-
-// -------------------------------------------------------------
-// Synthwave Racer - Cyber Supercar & Nitro Boost System
-// -------------------------------------------------------------
-
 class CyberSupercar() {
-    String carName = "Neon Vector-9";
-    float speedKmh = 0.0f;
-    float maxNormalSpeed = 240.0f;
-    float maxNitroSpeed = 340.0f;
-    float nitroCapacity = 100.0f;
-    bool isNitroEngaged = false;
+    Float speedKmh = 0.0;
+    Float maxNormalSpeed = 240.0;
+    Float maxNitroSpeed = 340.0;
+    Float nitroCapacity = 100.0;
+    Bool isNitroEngaged = false;
 
-    Void engageNitro() {
-        if (nitroCapacity >= 35.0f) {
-            nitroCapacity = nitroCapacity - 35.0f;
-            isNitroEngaged = true;
-            speedKmh = maxNitroSpeed;
-            println(concat("[Nitro System] ", concat(carName, concat(" ENGAGED NITRO BOOST! Top Speed: ", concat(toString(speedKmh), " km/h!")))));
+    Void updatePhysics(Float dt, Float throttle, Bool boost = false) {
+        isNitroEngaged = false;
+        if (boost) {
+            if (throttle > 0.0) {
+                isNitroEngaged = nitroCapacity > 0.0;
+            }
         }
-    }
+        Float limit = maxNormalSpeed;
+        Float acceleration = -25.0;
+        if (throttle > 0.0) { acceleration = 65.0; }
+        if (throttle < 0.0) { acceleration = -140.0; }
+        if (isNitroEngaged) {
+            limit = maxNitroSpeed;
+            acceleration = 125.0;
+            nitroCapacity = nitroCapacity - (30.0 * dt);
+            if (nitroCapacity < 0.0) { nitroCapacity = 0.0; }
+        } else {
+            if (!boost) {
+                nitroCapacity = nitroCapacity + (10.0 * dt);
+                if (nitroCapacity > 100.0) { nitroCapacity = 100.0; }
+            }
+            if (speedKmh > limit) { acceleration = -45.0; }
+        }
 
-    Void updatePhysics(float dt) {
-        if (!isNitroEngaged) {
-            speedKmh = speedKmh + 65.0f * dt;
-            if (speedKmh > maxNormalSpeed) speedKmh = maxNormalSpeed;
+        speedKmh = speedKmh + (acceleration * dt);
+        if (speedKmh < 0.0) { speedKmh = 0.0; }
+        if (acceleration > 0.0) {
+            if (speedKmh > limit) { speedKmh = limit; }
         }
-        println(concat("[Telemetry] Speed: ", concat(toString(speedKmh), " km/h | Neon Particle Trail: ACTIVE")));
     }
 }

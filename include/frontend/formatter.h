@@ -15,6 +15,7 @@ private:
     void formatExpression(ExprNode* expr);
     void formatPattern(PatternNode* pattern);
     void formatType(TypeNode* type);
+    void formatParameters(const std::vector<std::unique_ptr<VarDeclNode>>& parameters);
 
 public:
     Formatter() = default;

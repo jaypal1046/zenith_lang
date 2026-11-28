@@ -410,7 +410,7 @@ file(GLOB_RECURSE GAME_SOURCES "src/Game/*.cpp")
 
 # Create Executable
 add_executable(GameApp 
-    src/main.cpp 
+    src/cli/main.cpp
     ${CORE_SOURCES} 
     ${RENDER_SOURCES} 
     ${PHYSICS_SOURCES} 

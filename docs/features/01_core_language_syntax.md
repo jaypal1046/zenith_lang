@@ -6,20 +6,20 @@ The Zenith compiler frontend provides a static type system with PascalCase primi
 ---
 
 ## 2. ✅ Developed Capabilities (Mapped to Source Files)
-- **Lexer & Tokenizer** ([lexer.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/lexer.h), [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/lexer.cpp)):
+- **Lexer & Tokenizer** ([lexer.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/lexer.h), [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/lexer.cpp)):
   - Capitalized primitive types (`Int`, `Float`, `Bool`, `String`, `Void`, `List`, `Map`, `Ref`, `Weak`).
   - Keywords (`class`, `implements`, `interface`, `foreign`, `let`, `async`, `await`, `struct`, `import`, `break`, `continue`).
   - Annotation parsing (`@library`, `@managed`, `@weak`, `@gc_root`).
-- **Parser & AST Construction** ([parser.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/parser.h), [parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/parser.cpp), [ast.h](file:///c:/Jay/_Plugin/zenith_lang/include/ast/ast.h)):
+- **Parser & AST Construction** ([parser.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/parser.h), [parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/parser.cpp), [ast.h](file:///c:/Jay/_Plugin/zenith_lang/include/ast/ast.h)):
   - Class definitions with parameter lists and interface realizations (`implements`).
   - Foreign function interface blocks (`foreign "C" { ... }`).
   - List and Map literal parsing (`[e1, e2]`, `{k1: v1}`).
   - Lambda expression parsing (`fn(arg) { ... }`).
-- **Semantic Type Checker & Scope Analysis** ([semantic.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/semantic.h), [semantic.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/semantic.cpp)):
+- **Semantic Type Checker & Scope Analysis** ([semantic.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/semantic.h), [semantic.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/semantic.cpp)):
   - Symbol table resolution, type checking, and scope validation.
 - **Type Inference Engine** ([type_inference.hpp](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/type_inference.hpp)):
   - Hindley-Milner based type inference engine for implicit variable binding types.
-- **Code Formatter** ([formatter.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/formatter.h), [formatter.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/formatter.cpp)):
+- **Code Formatter** ([formatter.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/formatter.h), [formatter.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/formatter.cpp)):
   - AST-driven code formatting and canonical source layout tool.
 
 ---
@@ -74,9 +74,9 @@ Both SDK and standard-library `Option<T>` use optional storage: `None` does not 
 
 | Component | Header File | Implementation File |
 | :--- | :--- | :--- |
-| **Lexer & Tokenizer** | [lexer.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/lexer.h) | [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/lexer.cpp) |
-| **Parser & AST Builder** | [parser.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/parser.h) | [parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/parser.cpp) |
+| **Lexer & Tokenizer** | [lexer.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/lexer.h) | [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/lexer.cpp) |
+| **Parser & AST Builder** | [parser.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/parser.h) | [parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/parser.cpp) |
 | **AST Definitions** | [ast.h](file:///c:/Jay/_Plugin/zenith_lang/include/ast/ast.h) | N/A (Header-only AST hierarchy) |
-| **Semantic Analysis** | [semantic.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/semantic.h) | [semantic.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/semantic.cpp) |
+| **Semantic Analysis** | [semantic.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/semantic.h) | [semantic.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/semantic.cpp) |
 | **Type Inference** | [type_inference.hpp](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/type_inference.hpp) | N/A (Header-only C++ template engine) |
-| **Code Formatter** | [formatter.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/formatter.h) | [formatter.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/formatter.cpp) |
+| **Code Formatter** | [formatter.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/formatter.h) | [formatter.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/formatter.cpp) |

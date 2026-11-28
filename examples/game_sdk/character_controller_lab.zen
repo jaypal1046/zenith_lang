@@ -1,0 +1,109 @@
+import std.input;
+import std.game;
+
+class CharacterControllerLab() implements Scene {
+    EntityId controller;
+    EntityId model;
+    EntityId camera;
+    String motion = "idle";
+    Float speedSquared = 0.0;
+    Bool grounded = false;
+
+    Void onLoad() {
+        name = "Character Control Lab";
+        clearColor = "#192b3a";
+        autoRenderWorld2D = false;
+        autoRenderWorld3D = true;
+        fixedDeltaTime = 0.008333333;
+        maxFixedStepsPerFrame = 12;
+        box("Practice floor", 0.0, -0.25, 0.0, 19.0, 0.5, 19.0, "#426171", true);
+        box("West boundary", -9.6, 0.65, 0.0, 0.3, 1.3, 19.0, "#365062", true);
+        box("East boundary", 9.6, 0.65, 0.0, 0.3, 1.3, 19.0, "#365062", true);
+        box("North boundary", 0.0, 0.65, -9.6, 19.0, 1.3, 0.3, "#365062", true);
+        box("South boundary", 0.0, 0.65, 9.6, 19.0, 1.3, 0.3, "#365062", true);
+        box("Jump platform", -2.0, 0.22, -3.5, 2.8, 0.44, 2.4, "#e2a267", true);
+        box("Slalom block", 2.4, 0.65, -2.1, 1.3, 1.3, 1.3, "#4ecdc4", true);
+        box("Slalom block", -3.2, 0.65, 2.4, 1.3, 1.3, 1.3, "#4ecdc4", true);
+        box("Lane marker", 0.0, 0.01, 1.0, 0.06, 0.02, 11.0, "#8bb4bb", false);
+        spawnDirectionalLight3D("Sun", 0.0, 0.0, 0.0, -0.48, -0.85, -0.30, "#fff1db", 0.8, false);
+        spawnPointLight3D("Fill", 2.5, 4.0, 3.0, "#94ddff", 0.7, 18.0);
+
+        controller = spawnCharacter3D("Controller", "", "", "", 0.0, 0.85, 1.5);
+        mesh3D(controller).visible = false;
+        attachCapsuleCollider3D(controller, 0.32, 1.70, false);
+        Character3DView drive = character3D(controller);
+        drive.groundAcceleration = 24.0;
+        drive.groundFriction = 18.0;
+        drive.airAcceleration = 13.0;
+        drive.airControl = 0.45;
+        drive.jumpSpeed = 5.2;
+        model = spawnMesh("Player model", "examples/assets/sdk/attendant.obj", "", 0.0, -0.85, 0.0);
+        mesh3D(model).tint = "#a1e4de";
+        setParent(model, controller);
+        if (bindAnimation3D(model, "examples/assets/sdk/attendant.zanim")) {
+            playAnimation3D(model, motion, true, 0.0);
+        }
+        camera = spawnCamera3D("Chase camera", 0.0, 3.3, 7.2, 54.0, true);
+        camera3D(camera).rotationX = -0.36;
+    }
+
+    EntityId box(label: String, x: Float, y: Float, z: Float, width: Float, height: Float, depth: Float, tint: String, solid: Bool) {
+        EntityId entity = spawnMesh(label, "examples/assets/sdk/room_box.obj", "", x, y, z);
+        Transform3DView pose = transform3D(entity);
+        pose.scaleX = width;
+        pose.scaleY = height;
+        pose.scaleZ = depth;
+        mesh3D(entity).tint = tint;
+        if (solid) { attachBoxCollider3D(entity, width, height, depth, false); }
+        return entity;
+    }
+
+    Void onFrame(dt: Float) {
+        Character3DView drive = character3D(controller);
+        drive.moveSpeed = 2.8;
+        if (isKeyPressed("Shift")) { drive.moveSpeed = 5.4; }
+        Float side = getAxis("a", "d");
+        Float forward = getAxis("s", "w");
+        setCharacterMoveRelative3D(controller, side, forward, 0.0);
+        if (wasKeyPressed("Space")) { jumpCharacter3D(controller); }
+    }
+
+    Void onPostPhysics(dt: Float) {
+        Character3DView drive = character3D(controller);
+        Float vx = drive.vx;
+        Float vz = drive.vz;
+        speedSquared = vx * vx + vz * vz;
+        grounded = drive.isGrounded;
+        String next = "idle";
+        if (!grounded) { next = "airborne"; }
+        else if (speedSquared > 14.0) { next = "run"; }
+        else if (speedSquared > 0.05) { next = "walk"; }
+        if (next != motion) {
+            if (playAnimation3D(model, next, true, 0.15)) { motion = next; }
+        }
+        if (speedSquared > 0.05) { faceDirection3D(model, vx, vz, 14.0, dt); }
+        Transform3DView view = transform3D(camera);
+        Float offsetX = drive.x - view.x;
+        Float offsetY = drive.y + 2.45 - view.y;
+        Float offsetZ = drive.z + 5.7 - view.z;
+        view.x = view.x + offsetX * 7.0 * dt;
+        view.y = view.y + offsetY * 5.0 * dt;
+        view.z = view.z + offsetZ * 7.0 * dt;
+    }
+
+    Void onDraw(canvas: Canvas, alpha: Float) {
+        canvas.drawRect(1.0, 0.5, 54.0, 3.0, "#15202c");
+        canvas.drawText("CHARACTER LAB  /  " + motion, 2.0, 0.7, "cyan");
+        canvas.drawText("WASD move  |  Shift run  |  Space jump", 2.0, 1.7, "white");
+        canvas.drawRect(2.0, 2.8, 14.0, 0.3, "#2d4357");
+        canvas.drawRect(2.0, 2.8, speedSquared * 0.45, 0.3, "#50caba");
+        if (grounded) { canvas.drawText("Grounded", 18.0, 2.55, "white"); }
+        else { canvas.drawText("Airborne", 18.0, 2.55, "yellow"); }
+    }
+}
+
+Int main() {
+    CharacterControllerLab scene = CharacterControllerLab();
+    scene.run();
+    return 0;
+}

@@ -25,7 +25,7 @@ The repo is currently centered on:
 
 - language frontend and static analysis
 - native code generation
-- game runtime in `include/zenith/game/`
+- game runtime in `engine/include/zenith/game/`
 - material/resource property modeling in code
 - gameplay productivity tools such as watch/dev loops, test harnesses, and asset commands
 - **Code-First Game SDK**:
@@ -46,6 +46,8 @@ Secondary or maintenance-only areas:
 - SSR/site-oriented storytelling
 
 ## Quick Start
+
+On Windows, run `.\zenith.exe studio` to open a workspace with a source editor, game viewport, character preview, and build output. See the [Zenith Studio guide](docs/ZENITH_STUDIO.md) for controls and the development plan.
 
 After building the compiler, run `npm run docs` from the repository root and open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). This builds and serves the documentation using Python and Node.js. Use `npm run docs:serve` to serve an existing build. The [engine guide](docs/ENGINE_GUIDE.md) covers the native scene workflow in Markdown.
 
@@ -203,6 +205,8 @@ Run `zenith run` from the project directory to build and launch on the current d
 
 Project creation defaults to the game template. Use `--template=app` for the application scaffold.
 
+The game template puts startup in `lib/main.zen`, scenes in `lib/scenes/`, and reusable rules in `lib/game/`. The same 2D starter can open on Windows and Web. [Game project standard and current platform support](docs/PROJECT_STANDARD.md)
+
 Asset workflow:
 
 ```bash
@@ -229,10 +233,10 @@ zenith daemon status
 
 Important directories:
 
-- `src/frontend/` - lexer, parser, semantic analysis, formatter
-- `src/backend/` - C++, JS, and WASM code generators
-- `src/main.cpp` - CLI entry point
-- `include/zenith/game/` - game runtime, physics, world, scene, resources
+- `src/compiler/frontend/` - lexer, parser, semantic analysis, formatter
+- `src/compiler/backend/` - C++, JS, and WASM code generators
+- `src/cli/main.cpp` - CLI entry point
+- `engine/include/zenith/game/` - game runtime, physics, world, scene, resources
 - `include/zenith/common/` - shared runtime support
 - `tests/language_tests/` - language-level Zenith samples and regressions
 - `tests/runtime/` - C++ runtime validation

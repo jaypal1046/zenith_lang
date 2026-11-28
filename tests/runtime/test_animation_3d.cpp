@@ -9,7 +9,7 @@ int main() {
                      {2, 1, 0, 0.5f, 0.5f, 1, 0, 0},
                      {2, 0, 1, 0.5f, 0.75f, 1, 0, 0}};
     const std::string rigText =
-        "bone -1 0 0 0\n"
+        "bone -1 0 0 0 Root\n"
         "bone 0 1 0 0\n"
         "weight 3 2 0 0.5 1 0.5\n"
         "clip swing 2\n"
@@ -27,6 +27,16 @@ int main() {
     animation3d::Animator animator(rig);
     auto vertex = [&] { return animator.geometry().vertices.front(); };
     auto near = [](float a, float b) { return std::fabs(a - b) < 0.001f; };
+    assert(rig->bones[0].name == "Root" && rig->bones[1].name.empty());
+    assert(near(animator.modelPose()[1].translation.x, 1));
+    animation3d::Animator preview(animator.rig());
+    assert(preview.preview(nullptr, 0, 0, {0, 0, 90}));
+    assert(near(preview.modelPose()[1].translation.x, 0) && near(preview.modelPose()[1].translation.y, 1));
+    assert(near(preview.geometry().vertices.front().y, 2) && near(vertex().y, 0));
+    assert(preview.preview(&rig->clips[0], 1, 1, {0, 0, -90}));
+    assert(near(preview.geometry().vertices.front().x, 2));
+    assert(preview.preview(&rig->clips[0], 1, 1, {}));
+    assert(near(preview.geometry().vertices.front().x, 1.5f) && !animator.currentClip());
     assert(!animator.playing() && !animator.play("missing", true, 0));
     assert(animator.play("swing", true, 0));
     animator.update(0.5f);
@@ -56,5 +66,7 @@ int main() {
     assert(!animation3d::load(uncovered, mesh, error) && error.find("cover") != std::string::npos);
     std::istringstream cyclic("bone -1 0 0 0\nbone 1 0 0 0\n");
     assert(!animation3d::load(cyclic, mesh, error) && error.find("parent") != std::string::npos);
+    std::istringstream duplicate("bone -1 0 0 0 Root\nbone 0 1 0 0 Root\n");
+    assert(!animation3d::load(duplicate, mesh, error) && error.find("duplicate bone name") != std::string::npos);
     std::cout << "PASS: 3D rig import, weighted position/normal skinning, looping, one-shot and interrupted transitions\n";
 }

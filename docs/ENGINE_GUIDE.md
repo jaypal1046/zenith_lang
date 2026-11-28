@@ -13,7 +13,7 @@ Set-Location my_game
 ..\zenith.exe run
 ```
 
-The game template is the default. Edit `lib/main.zen` in the new project and rerun the game from that folder. Put game assets under `assets/` and resolve asset paths relative to the project root.
+The game template is the default. `lib/main.zen` launches the scene, `lib/scenes/starter_scene.zen` owns the playable scene, and `lib/game/movement.zen` contains the shared movement rules. Edit the scene and rerun from the project folder. Put runtime assets under `assets/` and resolve their paths relative to the project root. [Game project standard](PROJECT_STANDARD.md)
 
 Run `.\tests\run_gameplay_harness.bat` from the game project to exercise fixed updates, debug output, and inspector behavior without opening a game window.
 
@@ -38,7 +38,7 @@ The generated C++ includes `zenith_runtime.h`. This header dispatches to a platf
 Open `examples/game_sdk/textured_scene_3d.zen`. Its `main()` creates a `TexturedScene3D` and calls `scene.run()`. In `onLoad()`, the scene enables automatic 3D rendering, spawns an OBJ mesh, assigns its BMP texture through `mesh3D(car)`, and spawns a primary camera.
 
 ```zenith
-Void onFrame(dt: Float) {
+Void onFrame(Float dt) {
     Transform3DView carTransform = transform3D(car);
     carTransform.rotationY = carTransform.rotationY + dt * 0.5;
 }
@@ -87,9 +87,9 @@ The first command runs the headless Windows suite. The second adds native window
 
 | Location | Responsibility |
 | --- | --- |
-| `src/frontend/` and `include/frontend/` | Lexing, parsing, semantics, and formatting. |
-| `src/backend/` and `include/backend/` | C++, web, and WebAssembly generation. |
-| `include/zenith/game/` | Scene lifecycle, entities, input, camera, rendering, physics, assets, and tasks. |
+| `src/compiler/frontend/` and `include/frontend/` | Lexing, parsing, semantics, and formatting. |
+| `src/compiler/backend/` and `include/backend/` | C++, web, and WebAssembly generation. |
+| `engine/include/zenith/game/` | Implementation of scenes, entities, input, rendering, physics, assets, and tasks. SDK code includes these headers as `zenith/game/…`. |
 | `include/zenith_runtime.h` | Platform runtime selection and SDK entry point. |
 | `examples/game_sdk/` | Game and API examples. |
 | `tests/runtime/` | Runtime regressions and integration checks. |

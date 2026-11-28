@@ -26,6 +26,7 @@ private:
     void generateClass(ClassDeclNode* node);
     void generateInterface(InterfaceDeclNode* node);
     void generateFunction(FunctionNode* node);
+    void generateParameters(const std::vector<std::unique_ptr<VarDeclNode>>& parameters);
     void generateAgenticFunction(AgenticFunctionNode* node);
     void generateOrchestration(AgentOrchestrationNode* node);
     void generateStatement(ASTNode* stmt);

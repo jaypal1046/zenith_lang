@@ -21,15 +21,17 @@ else
     PYTHON = python3
 endif
 
-SRC = src/main.cpp \
-      src/frontend/lexer.cpp \
-      src/frontend/parser.cpp \
-      src/frontend/semantic.cpp \
-      src/frontend/formatter.cpp \
-      src/lsp/lsp.cpp \
-      src/backend/codegen.cpp \
-      src/backend/js_codegen.cpp \
-      src/backend/wasm_codegen.cpp
+SRC = src/cli/main.cpp \
+      src/compiler/frontend/lexer.cpp \
+      src/compiler/frontend/parser.cpp \
+      src/compiler/frontend/semantic.cpp \
+      src/compiler/frontend/formatter.cpp \
+      src/tooling/lsp/lsp.cpp \
+      src/compiler/backend/codegen.cpp \
+      src/compiler/backend/cpp_expressions.cpp \
+      src/compiler/backend/cpp_classes.cpp \
+      src/compiler/backend/js_codegen.cpp \
+      src/compiler/backend/wasm_codegen.cpp
 
 all: $(TARGET)
 

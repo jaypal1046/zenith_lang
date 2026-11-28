@@ -14,7 +14,7 @@ Zenith uses a code-driven asset pipeline backed by numeric asset handles, memory
   - Asset pack container header definitions.
 - **Hot Reload File Watcher** ([zenith_hot_reload.h](file:///c:/Jay/_Plugin/zenith_lang/include/zenith/game/zenith_hot_reload.h)):
   - Monitors asset modifications on disk and triggers live dev server updates.
-- **CLI Import Subcommand** ([main.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/main.cpp)):
+- **CLI Import Subcommand** ([main.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/cli/main.cpp)):
   - `zenith assets import <dir>` scans directory, bakes `.meta` JSON sidecars, and registers handles in `zenith_assets.db`.
   - `zenith assets list` displays handle table and memory budget stats.
 
@@ -43,4 +43,4 @@ zenith assets list
 | **Resource Handles & Asset DB** | [zenith_resource.h](file:///c:/Jay/_Plugin/zenith_lang/include/zenith/game/zenith_resource.h) | N/A (Header-only resource database) |
 | **Asset Pack Data Structure** | [zenith_asset_pack.h](file:///c:/Jay/_Plugin/zenith_lang/include/zenith/game/zenith_asset_pack.h) | N/A |
 | **Hot Reload Watcher** | [zenith_hot_reload.h](file:///c:/Jay/_Plugin/zenith_lang/include/zenith/game/zenith_hot_reload.h) | N/A |
-| **CLI Asset Commands** | N/A | [main.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/main.cpp) |
+| **CLI Asset Commands** | N/A | [main.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/cli/main.cpp) |

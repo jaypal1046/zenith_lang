@@ -33,7 +33,7 @@ if [ -f "./zenith" ]; then
     ./zenith tests/main.zen
 else
     echo "[WARNING] './zenith' compiler binary not found locally."
-    echo "If you are cross-compiling, make sure you ran: g++ -O3 -std=c++17 src/main.cpp ... -o zenith"
+    echo "If you are cross-compiling, make sure you ran: g++ -O3 -std=c++17 src/cli/main.cpp ... -o zenith"
     echo "Attempting to run build..."
 fi
 

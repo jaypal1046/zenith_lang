@@ -10,9 +10,9 @@
 <table>
   <thead><tr><th scope="col">Stage</th><th scope="col">Source and question</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Lexing and parsing</th><td><code>src/frontend/lexer.cpp</code> and <code>parser.cpp</code>. Does the syntax produce the expected AST node?</td></tr>
-    <tr><th scope="row">Semantic analysis</th><td><code>src/frontend/semantic.cpp</code>. Does a valid call resolve to the expected type? Does an invalid call report a useful diagnostic?</td></tr>
-    <tr><th scope="row">Code generation</th><td><code>src/backend/</code>. What does each supported target emit for that node or call?</td></tr>
+    <tr><th scope="row">Lexing and parsing</th><td><code>src/compiler/frontend/lexer.cpp</code> and <code>parser.cpp</code>. Does the syntax produce the expected AST node?</td></tr>
+    <tr><th scope="row">Semantic analysis</th><td><code>src/compiler/frontend/semantic.cpp</code>. Does a valid call resolve to the expected type? Does an invalid call report a useful diagnostic?</td></tr>
+    <tr><th scope="row">Code generation</th><td><code>src/compiler/backend/</code>. What does each supported target emit for that node or call?</td></tr>
     <tr><th scope="row">Runtime</th><td><code>include/zenith/</code>. Does the emitted call match the runtime signature and ownership rules?</td></tr>
   </tbody>
 </table>

@@ -133,6 +133,7 @@ desktop.ini
 /examples/game_sdk/*
 !/examples/game_sdk/lantern/
 !/examples/game_sdk/interactive_scene_3d.zen
+!/examples/game_sdk/character_controller_lab.zen
 !/examples/game_sdk/textured_scene_3d.zen
 !/examples/game_sdk/run_textured_scene_3d.bat
 !/examples/game_sdk/async_*.zen
@@ -152,6 +153,8 @@ desktop.ini
 !/examples/assets/sdk/attendant.zanim
 
 # OBJ models are source assets, not compiled object files.
+!/examples/synthwave_racer/
+!/examples/synthwave_racer/box.obj
 !/examples/assets/city_car/car.obj
 !/examples/assets/city_character/courier.obj
 !/examples/assets/sdk/triangle.obj

@@ -7,6 +7,7 @@ After building the compiler, run `npm run docs` from the repository root and ope
 ## Getting started
 
 - [Engine guide](ENGINE_GUIDE.md)
+- [Game project standard and platform contract](PROJECT_STANDARD.md)
 - [Project overview and commands](../README.md)
 - [Installation](getting-started/installation.md)
 - [Quick start](getting-started/quickstart.md)

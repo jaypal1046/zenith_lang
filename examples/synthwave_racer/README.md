@@ -1,18 +1,21 @@
-# 3D Neon Synthwave Racer — Zenith Game Sample
+# Synthwave Racer
 
-A 3D High-Speed Neon Cyberpunk Synthwave Racer game project built using Zenith Language & Engine capabilities.
+Synthwave Racer is a small desktop driving sample. The 3D scene renders a neon road, a chase camera, and a car assembled from box meshes. The HUD shows the current speed and boost charge.
 
-## 🚀 Key Features Demonstrated
-- **Cyber Supercar & Nitro Boost**: Vehicle speed physics, nitro boost acceleration (340 km/h top speed), and neon tail-light ribbon particle trails.
-- **Neon Grid Track & Retro Sunset**: Wireframe grid shaders, retro sunset horizon gradients, and 128 BPM adaptive synthwave music stem layers.
-- **Audio Engine**: 3D HRTF engine acceleration sounds and dynamic BGM crossfading.
+Open this folder in Zenith Studio and press **F5**. Click the Game viewport to focus it.
 
-## 🕹️ Project Structure
-- [main.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/synthwave_racer/main.zen): Main race loop & application entry point.
-- [neon_car.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/synthwave_racer/neon_car.zen): CyberSupercar entity & nitro boost system.
-- [synth_grid_track.zen](file:///c:/Jay/_Plugin/zenith_lang/examples/synthwave_racer/synth_grid_track.zen): SynthGridTrack neon wireframe environment & BGM stems.
+| Key | Control |
+| --- | --- |
+| W | Accelerate |
+| S | Brake |
+| A / D | Steer |
+| Space while accelerating | Boost while charge is available |
 
-## 🎮 How to Run
-```bash
-zenith run examples/synthwave_racer/main.zen
+To run from PowerShell at the SDK root:
+
+```powershell
+Set-Location examples/synthwave_racer
+..\..\zenith.exe run
 ```
+
+[main.zen](main.zen) creates the scene and handles input and rendering. [neon_car.zen](neon_car.zen) updates speed and boost. [synth_grid_track.zen](synth_grid_track.zen) scrolls the lane markers.

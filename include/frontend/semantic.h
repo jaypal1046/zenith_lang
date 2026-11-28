@@ -12,14 +12,18 @@
 // A simple symbol table to track variables in scope
 class SymbolTable {
 private:
-    std::unordered_map<std::string, std::string> symbols; // name -> type
+    struct Symbol {
+        std::string type;
+        const FunctionNode* function = nullptr;
+    };
+    std::unordered_map<std::string, Symbol> symbols;
     SymbolTable* parent = nullptr;
 
 public:
     SymbolTable(SymbolTable* p = nullptr) : parent(p) {}
 
-    void define(const std::string& name, const std::string& type) {
-        symbols[name] = type;
+    void define(const std::string& name, const std::string& type, const FunctionNode* function = nullptr) {
+        symbols[name] = {type, function};
     }
 
     bool lookup(const std::string& name) {
@@ -29,9 +33,14 @@ public:
     }
 
     std::string getType(const std::string& name) {
-        if (symbols.find(name) != symbols.end()) return symbols[name];
+        if (auto symbol = symbols.find(name); symbol != symbols.end()) return symbol->second.type;
         if (parent != nullptr) return parent->getType(name);
         return "";
+    }
+
+    const FunctionNode* getFunction(const std::string& name) const {
+        if (auto symbol = symbols.find(name); symbol != symbols.end()) return symbol->second.function;
+        return parent ? parent->getFunction(name) : nullptr;
     }
 
     SymbolTable* getParent() const { return parent; }

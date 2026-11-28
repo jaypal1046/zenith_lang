@@ -7,8 +7,8 @@ Zenith introduces native programming language primitives for AI agents. Keywords
 
 ## 2. ✅ Developed Capabilities (Mapped to Source Files)
 - **First-Class AI Keywords**:
-  - `agent`, `prompt`, `tool` keyword lexing ([lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/lexer.cpp#L42-L48)).
-  - AST Parsing & Node construction ([parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/parser.cpp), [ast.h](file:///c:/Jay/_Plugin/zenith_lang/include/ast/ast.h)).
+  - `agent`, `prompt`, `tool` keyword lexing ([lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/lexer.cpp#L42-L48)).
+  - AST Parsing & Node construction ([parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/parser.cpp), [ast.h](file:///c:/Jay/_Plugin/zenith_lang/include/ast/ast.h)).
 - **HTTP / LLM API Connector**:
   - WinHTTP connector for local LLM & OpenAI HTTP API endpoints ([zenith_windows.h](file:///c:/Jay/_Plugin/zenith_lang/include/zenith/desktop/windows/zenith_windows.h)).
 - **Native Tool Binding**:
@@ -54,6 +54,6 @@ async fn run_diagnosis() {
 ## 5. ⚙️ Control & Source File Map
 | Component | Header File | Implementation File / Source |
 | :--- | :--- | :--- |
-| **Agent Keyword Lexing** | [lexer.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/lexer.h) | [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/lexer.cpp) |
-| **Agent/Tool Parser & AST** | [parser.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/parser.h), [ast.h](file:///c:/Jay/_Plugin/zenith_lang/include/ast/ast.h) | [parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/parser.cpp) |
+| **Agent Keyword Lexing** | [lexer.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/lexer.h) | [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/lexer.cpp) |
+| **Agent/Tool Parser & AST** | [parser.h](file:///c:/Jay/_Plugin/zenith_lang/include/frontend/parser.h), [ast.h](file:///c:/Jay/_Plugin/zenith_lang/include/ast/ast.h) | [parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/parser.cpp) |
 | **LLM Network Transport** | [zenith_windows.h](file:///c:/Jay/_Plugin/zenith_lang/include/zenith/desktop/windows/zenith_windows.h) | N/A |

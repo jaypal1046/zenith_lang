@@ -32,6 +32,7 @@ zenith dev hello.zen
 zenith dev --target web</code></pre>
 <p>From the project directory, <code>zenith dev</code> builds and launches a debug executable. After you save a <code>.zen</code> file, it rebuilds and restarts the app when the build succeeds. If a build fails, the previous app keeps running and the watcher waits for your next edit. Press Ctrl+C to stop.</p>
 <p><code>--target web</code> and <code>--flow transpile</code> regenerate output on each save. Use <code>zenith serve &lt;file.zen&gt;</code> for a browser preview with automatic refresh.</p>
+<p>On Windows, use <code>zenith dev --inspect-rig</code> to enable the F3 rig inspector in a native 3D scene. The same viewer opens a standalone OBJ and rig with <code>zenith devtools rig &lt;model.obj&gt; &lt;rig.zanim&gt;</code>. See <a href="animation.html#inspect-a-rig">the rig inspector guide</a> for joint selection and motion preview.</p>
 
 <h2 id="run-tests">Run tests</h2>
 <pre data-language="Command syntax"><code>zenith test

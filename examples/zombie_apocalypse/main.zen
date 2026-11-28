@@ -1,10 +1,7 @@
 import std.io;
 
-// -----------------------------------------------------------------------------
-// Call of Duty: Zombies — Main Application Entry Point & Wave Survival Loop
-// -----------------------------------------------------------------------------
-
 class ZombieApocalypseGameApp() {
+
     Void startSimulation() {
         println("=========================================================");
         println("       ZENITH ENGINE — CALL OF DUTY: ZOMBIES 3D          ");
@@ -13,7 +10,6 @@ class ZombieApocalypseGameApp() {
         println("[Audio System] WinMM Procedural 44.1kHz Synthesizer Ready");
         println("[Graphics 3D] OpenGL 60+ FPS First-Person Gunplay Initialized");
         println("[Assets] Colt M1911, AK-47, Navy Revolver, Walker, Dog, Boss Loaded");
-
         println("\n--- Round 1 Wave Progression ---");
         println("[Combat] Player aimed down sights with M1911 Colt");
         println("[Hitmarker] CRITICAL HEADSHOT! Zombie eliminated (+100 pts)");

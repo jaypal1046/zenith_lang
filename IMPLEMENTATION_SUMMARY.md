@@ -36,7 +36,7 @@ Zenith is a pure code-first game SDK and programming language. Every scene, enti
   - [tests/language_tests/test_character_controller_3d.zen](tests/language_tests/test_character_controller_3d.zen)
   - [tests/language_tests/test_prefabs_and_materials.zen](tests/language_tests/test_prefabs_and_materials.zen)
 
-### 4. CLI Workflows & Scaffolding (`src/main.cpp`)
+### 4. CLI Workflows & Scaffolding (`src/cli/main.cpp`)
 - `zenith create <name> --template=game` - Scaffolds game project directory with `zenith.yaml`, `assets/`, `scenes/main.zen`, and test runners.
 - `zenith serve <file.zen>` - Starts live game preview dev server with asset watcher and hot reload.
 - `zenith assets import <source>` - Scans asset directories, bakes JSON `.meta` metadata sidecars, and registers them into `zenith_assets.db`.
@@ -48,8 +48,8 @@ Zenith is a pure code-first game SDK and programming language. Every scene, enti
 
 | Subsystem | Source Location | Mental Model |
 | :--- | :--- | :--- |
-| **Language Frontend** | `src/frontend/` | Fast parsing, static analysis, first-class math types (`Vec2`, `Vec3`, `Mat4`) |
-| **Code Generators** | `src/backend/` | Native C++, JS, and WASM transpilation targets |
+| **Language Frontend** | `src/compiler/frontend/` | Fast parsing, static analysis, first-class math types (`Vec2`, `Vec3`, `Mat4`) |
+| **Code Generators** | `src/compiler/backend/` | Native C++, JS, and WASM transpilation targets |
 | **Game World & ECS** | `include/zenith/game/zenith_world.h` | Continuous SoA arrays (`ComponentPool<T>`), typed `EntityId`, zero string lookup |
 | **Physics Simulation** | `include/zenith/game/zenith_physics.h` | 2D/3D rigid bodies, 3D character controller, Raycast/Sweep queries |
 | **Scene & Views** | `include/zenith/game/zenith_scene.h` | Code-first scene lifecycle, view proxies, prefabs, minimal inspector |

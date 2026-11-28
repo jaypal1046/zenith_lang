@@ -26,7 +26,24 @@ Speed: 5.000000</code></pre>
 <p>Run <a href="source/variables.zen" download>variables.zen</a> using the <a href="first-program.html#compile-and-run">native build steps</a>. Use <a href="types.html">types and collections</a> for a longer type reference and <a href="index.html#arithmetic-operators">operators</a> for calculations and comparisons.</p>
 
 <h2 id="functions">Functions</h2>
-<p>Write the return type before the function name and the parameter types after their names. In <code>Int addPoints(score: Int, points: Int)</code>, both inputs and the returned value are integers. Use <code>Void</code> for a function that returns no value.</p>
+<p>Write the return type before the function name and each parameter type before its name. Separate parameters with commas. A parameter is required unless it has a default value. Put required parameters first.</p>
+<pre data-language="Zenith"><code>Int addPoints(Int score, Int points = 10) {
+    return score + points;
+}
+
+Int total = addPoints(5);
+Int bonus = addPoints(5, 20);</code></pre>
+<p><code>total</code> is 15 and <code>bonus</code> is 25. Use <code>Void</code> for a function that returns no value. Existing declarations such as <code>dt: Float</code> still compile.</p>
+
+<h2 id="nullable-values">Nullable values</h2>
+<p>Use <code>Int?</code> or <code>Option&lt;Int&gt;</code> for an integer that may be absent. Use <code>Some(0)</code> for a present zero and <code>null</code> for absence. Use <code>??</code> to supply a fallback of the underlying type. The fallback runs only when the optional value is absent. Desktop and Web support this syntax.</p>
+<pre data-language="Zenith"><code>Int resolveScore(Int? score = null) {
+    return score ?? 10;
+}
+
+Int first = resolveScore(Some(0));
+Int second = resolveScore();</code></pre>
+<p><code>first</code> is 0 and <code>second</code> is 10. The default makes <code>score</code> optional at the call site. The question mark allows <code>null</code> as a value.</p>
 
 <h2 id="boolean-conditions">Use Boolean conditions</h2>
 <p>Zenith requires a <code>Bool</code> condition in <code>if</code>. Lua treats zero as truthy, so translate a numeric condition according to the rule you intend. If a gate requires at least one token, test whether the count is positive. <a href="https://www.lua.org/manual/5.1/manual.html#2.5.3">Lua logical operators</a></p>

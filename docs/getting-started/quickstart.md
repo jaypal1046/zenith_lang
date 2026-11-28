@@ -15,7 +15,7 @@ zenith create my_game
 cd my_game
 ```
 
-The game template creates `lib/main.zen` with a starter scene, `desktop/` with build scripts, `tests/` with a gameplay harness, and `assets/` for game assets.
+The game template creates `lib/main.zen` as the entry point, `lib/scenes/starter_scene.zen` for the scene, and `lib/game/movement.zen` for shared movement rules. It also provides `assets/`, a sample harness in `tests/`, and a README with commands and controls. [Game project standard](../PROJECT_STANDARD.md)
 
 ## Step 2. Build and run the starter scene
 
@@ -25,7 +25,7 @@ On Windows with GCC available on PATH:
 desktopuild.bat
 ```
 
-On macOS or Linux, the template supplies `bash desktop/build.sh`. Edit `lib/main.zen` to change the starter scene.
+Run `zenith run -d web` to open the same 2D starter in a browser. Edit `lib/scenes/starter_scene.zen` to change the scene. On macOS or Linux, the template also supplies `bash desktop/build.sh`.
 
 ## Step 3. Run the gameplay harness
 
@@ -60,6 +60,8 @@ Void main() {
 
 ### Functions
 
+Put each parameter type before its name. Required parameters come first, followed by any optional parameters with defaults.
+
 ```zenith
 import std.io;
 
@@ -81,8 +83,8 @@ async String fetchData(String url) {
 
 Void main() {
     println(greet("World"));
-    println(add(5));      // Uses default b=10
-    println(add(5, 20));  // Overrides default
+    println("Sum: " + String(add(5)));      // Uses default b=10
+    println("Sum: " + String(add(5, 20)));  // Overrides default
 }
 ```
 

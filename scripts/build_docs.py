@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "build" / "docs-site"
 SITE = ROOT / "docs" / "site"
 EXAMPLES = ROOT / "examples" / "game_sdk"
-SDK_HEADERS = ROOT / "include" / "zenith" / "game"
+SDK_HEADERS = ROOT / "engine" / "include" / "zenith" / "game"
 SEMANTIC_SOURCE = ROOT / "src" / "frontend" / "semantic.cpp"
 INPUT_EXAMPLE = EXAMPLES / "gameplay_input.zen"
 HEADING = re.compile(r'<h2 id="([a-z0-9-]+)">([^<]+)</h2>')

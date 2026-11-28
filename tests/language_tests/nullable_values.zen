@@ -1,0 +1,22 @@
+import std.io;
+
+Int fallback() {
+    println("fallback called");
+    return 7;
+}
+
+Int? absent() {
+    return null;
+}
+
+Int read(Int? value = null) {
+    return value ?? fallback();
+}
+
+Void main() {
+    Int? present = Some(0);
+    Int fromPresent = read(present);
+    Int fromAbsent = absent() ?? fallback();
+    Int fromDefault = read();
+    println("nullable results: " + String(fromPresent) + "," + String(fromAbsent) + "," + String(fromDefault));
+}

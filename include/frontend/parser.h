@@ -21,7 +21,8 @@ private:
 
     // Parsing methods
     std::unique_ptr<TypeNode> parseType();
-    std::unique_ptr<VarDeclNode> parseParameter();
+    std::unique_ptr<VarDeclNode> parseParameter(bool allow_untyped = false);
+    std::vector<std::unique_ptr<VarDeclNode>> parseParameters();
     std::unique_ptr<ExprNode> parseExpression(); // Basic math/comparisons
     std::unique_ptr<ExprNode> parseListLiteral(); // Parses [1, 2, 3]
     std::unique_ptr<ExprNode> parseMapLiteral(); // Parses {"key": "val"}

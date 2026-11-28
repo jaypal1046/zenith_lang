@@ -1,3 +1,6 @@
+<h2 id="shared-project">Share the entry point and gameplay</h2>
+<p><code>lib/main.zen</code> starts the first scene. Put the game loop hooks, world, and HUD in <code>lib/scenes/</code>, and put reusable gameplay rules in <code>lib/game/</code>. Keep device-specific services behind the SDK or a project interface. Target checks should include a real launch, rendering, input, assets, and release packaging for the features the game uses.</p>
+
 <h2 id="target-matrix">Platform and target matrix</h2>
 <div class="table-wrap">
 <table>
@@ -13,4 +16,4 @@
 </div>
 
 <h2 id="choose-a-starting-point">Choose a starting point</h2>
-<p>Use <a href="install.html">Windows setup</a> for the native starter and Motor Hall. Use <a href="cli.html#compile-source">the web build command</a> to try the 2D input example in a browser.</p>
+<p>Run <code>zenith create my_game</code> and open it with <code>zenith run</code> on Windows. Use <code>zenith run -d web</code> in the same folder to play the same 2D starter in a browser. The 3D examples use the native SDK. See the <a href="install.html">Windows setup</a> for toolchain requirements.</p>

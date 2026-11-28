@@ -38,6 +38,7 @@ class CliWorkflowTests(unittest.TestCase):
             with self.subTest(command=command):
                 self.run_cli(command, "--help", expected=command)
         self.run_cli("devtools", "--help", expected="Zenith developer tools")
+        self.run_cli("devtools", "rig", "--help", expected="Inspect the hierarchy")
         self.run_cli("devtools", "doctor", expected="[found] Zenith SDK headers")
         self.run_cli("create", "typo", "--template=wrong", status=1, expected="Choose the game")
         self.run_cli("build", "-d", status=1, expected="requires a device")

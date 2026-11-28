@@ -12,18 +12,18 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build" / "sdk_checks"
 WORK = BUILD / "fixtures"
-SOURCES = ["src/main.cpp", "src/frontend/lexer.cpp", "src/frontend/parser.cpp",
-           "src/frontend/semantic.cpp", "src/frontend/formatter.cpp", "src/lsp/lsp.cpp",
-           "src/backend/codegen.cpp", "src/backend/js_codegen.cpp", "src/backend/wasm_codegen.cpp"]
+SOURCES = ["src/cli/main.cpp", "src/compiler/frontend/lexer.cpp", "src/compiler/frontend/parser.cpp",
+           "src/compiler/frontend/semantic.cpp", "src/compiler/frontend/formatter.cpp", "src/tooling/lsp/lsp.cpp",
+           "src/compiler/backend/codegen.cpp", "src/compiler/backend/cpp_expressions.cpp", "src/compiler/backend/cpp_classes.cpp", "src/compiler/backend/js_codegen.cpp", "src/compiler/backend/wasm_codegen.cpp"]
 HEADLESS = ["async_safety", "async_tasks", "texture_decode", "scene_timing", "engine_input", "profiler", "state_lifecycle", "world_dense_storage",
             "asset_pipeline", "scene_streaming_layers", "mesh_import", "character_controller_3d",
-            "locomotion_3d", "animation_3d", "follow_camera_3d", "tilemap_debug_tools", "gameplay_harness",
+            "locomotion_3d", "animation_3d", "character_controller_lab", "follow_camera_3d", "tilemap_debug_tools", "gameplay_harness",
             "zen_scene_input", "zen_async_tasks", "zen_async_file", "zen_async_mesh", "zen_async_future"]
-NATIVE = ["window_input_lifecycle", "engine_event_loop", "relative_mouse", "zen_scene_render_3d", "zen_async_texture"]
+NATIVE = ["window_input_lifecycle", "engine_event_loop", "relative_mouse", "rig_inspector", "zen_scene_render_3d", "zen_async_texture"]
 
 
 def source_fingerprint():
-    files = {ROOT / "scripts/verify_sdk.py"}
+    files = {ROOT / "scripts/verify_sdk.py", ROOT / "tools/rig_inspector.cpp"}
     for directory in ["src", "include", "package", "examples/assets"]:
         files.update(path for path in (ROOT / directory).rglob("*") if path.is_file())
     files.update((ROOT / "examples/game_sdk").glob("*.zen"))
@@ -92,7 +92,7 @@ def main():
         zenith = BUILD / "zenith.exe"
         if not run("compiler", [resolved_compiler, *flags, *SOURCES, "-o", zenith, *libs, "-lpthread"], timeout=300):
             return
-        for entry in ["interactive_scene_3d", "textured_scene_3d", "async_scene_tasks", "async_file_loading", "async_mesh_loading", "async_texture_loading", "async_future_completion"]:
+        for entry in ["interactive_scene_3d", "character_controller_lab", "textured_scene_3d", "async_scene_tasks", "async_file_loading", "async_mesh_loading", "async_texture_loading", "async_future_completion"]:
             if not run(f"generate_{entry}", [zenith, f"examples/game_sdk/{entry}.zen", "-target", "cpp", "-o", f"build/{entry}.cpp"]):
                 return
         for name in HEADLESS + (NATIVE if args.native else []):

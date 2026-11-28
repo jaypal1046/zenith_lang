@@ -88,18 +88,18 @@ The primary binary (`zenith.exe`) operates as a unified developer toolchain: a c
 ### 📂 Compiler Core (`src/`)
 Contains all transpilation logic and toolchain implementation details.
 
-* 📄 [main.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/main.cpp): The compiler entry point. Processes CLI arguments, routes subcommands, manages file watchers, runs compilation server loops, and handles import resolution.
+* 📄 [main.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/cli/main.cpp): The compiler entry point. Processes CLI arguments, routes subcommands, manages file watchers, runs compilation server loops, and handles import resolution.
 * 📂 **`frontend/`**: Code parsing and syntax validation.
-  * 📄 [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/lexer.cpp): Splits Zenith source code into structural tokens.
-  * 📄 [parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/parser.cpp): Generates AST nodes using recursive-descent grammar rules.
-  * 📄 [semantic.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/semantic.cpp): Validates semantic rules and infers type signatures.
-  * 📄 [formatter.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/frontend/formatter.cpp): Formats AST structures back into standard source text.
+  * 📄 [lexer.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/lexer.cpp): Splits Zenith source code into structural tokens.
+  * 📄 [parser.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/parser.cpp): Generates AST nodes using recursive-descent grammar rules.
+  * 📄 [semantic.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/semantic.cpp): Validates semantic rules and infers type signatures.
+  * 📄 [formatter.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/frontend/formatter.cpp): Formats AST structures back into standard source text.
 * 📂 **`backend/`**: Platform code generators.
-  * 📄 [codegen.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/backend/codegen.cpp): Emits native C++17 code complete with memory GC and FFI wrappers.
-  * 📄 [js_codegen.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/backend/js_codegen.cpp): Compiles Zenith components to HTML/JS, pre-rendering elements for SEO.
-  * 📄 [wasm_codegen.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/backend/wasm_codegen.cpp): Generates WASM Text Format (WAT) files and HTML loaders.
+  * 📄 [codegen.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/backend/codegen.cpp): Emits native C++17 code complete with memory GC and FFI wrappers.
+  * 📄 [js_codegen.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/backend/js_codegen.cpp): Compiles Zenith components to HTML/JS, pre-rendering elements for SEO.
+  * 📄 [wasm_codegen.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/compiler/backend/wasm_codegen.cpp): Generates WASM Text Format (WAT) files and HTML loaders.
 * 📂 **`lsp/`**: IDE integration layer.
-  * 📄 [lsp.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/lsp/lsp.cpp): The language server. Uses a lightweight JSON parser to process LSP messages and query the AST cache for code hover, diagnostics, and autocompletion data.
+  * 📄 [lsp.cpp](file:///c:/Jay/_Plugin/zenith_lang/src/tooling/lsp/lsp.cpp): The language server. Uses a lightweight JSON parser to process LSP messages and query the AST cache for code hover, diagnostics, and autocompletion data.
 
 ---
 

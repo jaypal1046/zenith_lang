@@ -2,7 +2,7 @@
 <ol class="pipeline" aria-label="Compiler pipeline">
   <li>Lex and parse</li><li>Check types</li><li>Generate target code</li>
 </ol>
-<p><code>src/frontend/</code> implements the lexer, parser, and semantic analysis. The resulting syntax tree feeds the generators under <code>src/backend/</code>. The CLI in <code>src/main.cpp</code> selects the backend and writes the output.</p>
+<p><code>src/compiler/frontend/</code> implements the lexer, parser, and semantic analysis. The resulting syntax tree feeds the generators under <code>src/compiler/backend/</code>. The CLI in <code>src/cli/main.cpp</code> selects the backend and writes the output.</p>
 <p>See <a href="compiler-development.html">compiler and runtime development</a> for a small reproducer, source tracing, and verification steps.</p>
 
 <h2 id="platform-dispatch">Platform dispatch</h2>
@@ -16,11 +16,11 @@
 <table>
   <thead><tr><th scope="col">Path</th><th scope="col">Responsibility</th></tr></thead>
   <tbody>
-    <tr><th scope="row"><code>src/frontend/</code></th><td>Syntax, type checking, and formatting.</td></tr>
-    <tr><th scope="row"><code>src/backend/</code></th><td>C++, JavaScript, and WebAssembly generation.</td></tr>
+    <tr><th scope="row"><code>src/compiler/frontend/</code></th><td>Syntax, type checking, and formatting.</td></tr>
+    <tr><th scope="row"><code>src/compiler/backend/</code></th><td>C++, JavaScript, and WebAssembly generation.</td></tr>
     <tr><th scope="row"><code>include/zenith/game/</code></th><td><a href="sdk-index.html">Game SDK source</a>, including scene hosting, world state, and rendering.</td></tr>
     <tr><th scope="row"><code>include/zenith/ffi/</code></th><td>Native dynamic library and optional Python bridges.</td></tr>
-    <tr><th scope="row"><code>src/lsp/</code></th><td>Language Server Protocol implementation.</td></tr>
+    <tr><th scope="row"><code>src/tooling/lsp/</code></th><td>Language Server Protocol implementation.</td></tr>
     <tr><th scope="row"><code>examples/game_sdk/</code></th><td><a href="examples.html">Game samples</a> and demonstrations.</td></tr>
     <tr><th scope="row"><code>tests/runtime/</code></th><td>SDK unit and integration checks.</td></tr>
   </tbody>

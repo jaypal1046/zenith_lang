@@ -16,7 +16,7 @@ Usage:
     python scripts/dev_watch.py examples/fantasy_survival
     
     # Web target with auto-refresh:
-    python scripts/dev_watch.py apps/my_desktop_app --platform web
+    python scripts/dev_watch.py examples/apps/my_desktop_app --platform web
 """
 
 import os

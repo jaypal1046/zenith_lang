@@ -1,5 +1,0 @@
-{
-  "name": "game_sdk",
-  "version": "1.0.0",
-  "entry": "lib/main.zen"
-}

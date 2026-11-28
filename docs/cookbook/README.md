@@ -160,7 +160,7 @@ Void main() {
 [Move a Square](../site/snippets/move-square.zen) is a complete native scene that reads WASD through `import std.input;`. Run it from the Windows checkout after building the compiler.
 
 ```powershell
-.\zenith.exe run docs/site/snippets/move-square.zen
+.\zenith.exe run examples/04-games/move-square.zen
 ```
 
 The scene reads `getAxis("a", "d")` and `getAxis("w", "s")` each frame and multiplies them by speed and elapsed seconds before updating the sprite's position.

@@ -1,8 +1,0 @@
-class SynthGridTrack() {
-    Float offset = 0.0;
-
-    Void advance(Float distance) {
-        offset = offset + distance;
-        while (offset >= 6.0) { offset = offset - 6.0; }
-    }
-}

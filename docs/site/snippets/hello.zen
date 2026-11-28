@@ -1,5 +1,0 @@
-import std.io;
-
-Void main() {
-    println("Hello, Zenith!");
-}

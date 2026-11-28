@@ -1,3 +1,17 @@
+<h2 id="learning-path">Learn Zenith through examples</h2>
+<p>Start with a console program, then work up to scene updates and asset loading. Run these commands from the repository root with a freshly built compiler.</p>
+<pre data-language="PowerShell"><code>.\build\zenith.exe run examples/01-basics/hello.zen</code></pre>
+<table>
+  <thead><tr><th>Topic</th><th>What to try</th></tr></thead>
+  <tbody>
+    <tr><td>Language basics</td><td><a href="source/hello.zen">Hello world</a>, <a href="source/variables.zen">types and inference</a>, <a href="source/operators.zen">operators</a>, and <a href="source/language-basics.zen">functions, loops, and branching</a>.</td></tr>
+    <tr><td>Data and modeling</td><td><a href="source/collections.zen">Collections</a>, <a href="source/gate-rule.zen">pattern matching</a>, <a href="source/player.zen">classes</a>, and <a href="source/vector-types.zen">game math</a>.</td></tr>
+    <tr><td>Async work</td><td><a href="source/async-value.zen">Futures and await</a>, <a href="source/async_scene_tasks.zen">scene-owned tasks</a>, and <a href="source/async_mesh_loading.zen">background asset loading</a>.</td></tr>
+    <tr><td>Game loops</td><td><a href="source/move-square.zen">Input and movement</a>, <a href="source/collect-tokens.zen">collision and scoring</a>, <a href="source/frame-steps.zen">fixed updates</a>, and <a href="source/stream-region.zen">scene streaming</a>.</td></tr>
+    <tr><td>3D games</td><td><a href="source/textured_scene_3d.zen">Textured meshes</a> and the <a href="source/character_controller_lab.zen">character controller lab</a>.</td></tr>
+  </tbody>
+</table>
+
 <h2 id="browser-demo">Gameplay input</h2>
 <p>This 2D canvas example is compiled from Zenith source. Move the rectangle with WASD or the arrow keys. Hold Space to change its color and observe the press and release messages.</p>
 <div class="actions">
@@ -26,5 +40,5 @@
 <p><a href="source/render.cpp">View the capture source</a>.</p>
 
 <h2 id="source-catalog">Zenith example source catalog</h2>
-<p>Browse the Zenith examples present in this checkout. Some are tests or prototypes that require their own assets and runtime configuration. Use the launch steps above for the browser and Motor Hall examples.</p>
+<p>Browse the larger SDK examples, including asset loading, controller tuning, and scene tasks. Run asset-based examples from the repository root.</p>
 {{example-catalog}}

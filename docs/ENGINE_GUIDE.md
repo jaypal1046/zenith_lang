@@ -57,7 +57,7 @@ Void onFrame(Float dt) {
 
 ## Input, assets, and background work
 
-- **Input**. Add `import std.input;` at the top of the source file. Use `getAxis("a", "d")` for movement and `wasKeyPressed("r")` to trigger a restart once per press. The complete Move a Square scene is in `docs/site/snippets/move-square.zen`. The Motor Hall example shows mouse capture and camera-relative movement.
+- **Input**. Add `import std.input;` at the top of the source file. Use `getAxis("a", "d")` for movement and `wasKeyPressed("r")` to trigger a restart once per press. The complete Move a Square scene is in `examples/04-games/move-square.zen`. The Motor Hall example shows mouse capture and camera-relative movement.
 - **3D assets**. The textured sample uses an OBJ mesh and an uncompressed 24-bit BMP texture. The renderer owns its GPU texture cache. Scene code can request a preload before assigning the texture path.
 - **Async tasks**. Scene-owned work delivers completion callbacks on the engine thread. Use `readFileAsync`, `loadMeshAsync`, and `preloadTexture3DAsync` in the Windows native path when appropriate. Use `awaitFuture` to observe a `Future<String>` from a scene. A pending language `await` on the game-loop thread is rejected because waiting there would stall frames.
 
@@ -100,4 +100,4 @@ Build the Zenith compiler, then run `npm run docs` from the checkout with Python
 
 Use `npm run docs:serve` or `node scripts/serve_docs.mjs` to serve an existing build. Choose another port with `npm run docs:serve -- --port 8080`. To generate the files without serving them, run `python scripts/build_docs.py` and open `build/docs-site/index.html` directly.
 
-Edit articles under `docs/site/articles/` and runnable tutorial snippets under `docs/site/snippets/`. Rebuild to update the tutorials, reference pages, search, and compiled browser demo.
+Edit articles under `docs/site/articles/` and runnable tutorial snippets under `examples/01-basics/ through examples/04-games/`. Rebuild to update the tutorials, reference pages, search, and compiled browser demo.

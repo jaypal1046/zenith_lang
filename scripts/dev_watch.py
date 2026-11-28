@@ -13,10 +13,11 @@ Usage:
     python scripts/dev_watch.py .
     
     # From zenith_lang root targeting a project:
-    python scripts/dev_watch.py examples/fantasy_survival
+    zenith create my_game --template game
+    python scripts/dev_watch.py my_game
     
     # Web target with auto-refresh:
-    python scripts/dev_watch.py examples/apps/my_desktop_app --platform web
+    python scripts/dev_watch.py my_game --platform web
 """
 
 import os

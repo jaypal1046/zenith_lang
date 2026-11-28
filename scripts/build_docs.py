@@ -17,7 +17,8 @@ OUTPUT = ROOT / "build" / "docs-site"
 SITE = ROOT / "docs" / "site"
 EXAMPLES = ROOT / "examples" / "game_sdk"
 SDK_HEADERS = ROOT / "engine" / "include" / "zenith" / "game"
-SEMANTIC_SOURCE = ROOT / "src" / "frontend" / "semantic.cpp"
+SDK_SOURCES = sorted([SDK_HEADERS / "zenith_game.h", *SDK_HEADERS.glob("*/*.h")])
+SEMANTIC_SOURCE = ROOT / "src" / "compiler" / "frontend" / "semantic.cpp"
 INPUT_EXAMPLE = EXAMPLES / "gameplay_input.zen"
 HEADING = re.compile(r'<h2 id="([a-z0-9-]+)">([^<]+)</h2>')
 SYMBOL = re.compile(r'<dt id="([a-z0-9-]+)"><code>([^<]+)</code></dt>')
@@ -194,7 +195,7 @@ def render_pages(stage, sources):
         code = (sources / match.group(1)).read_text(encoding="utf-8").rstrip()
         return f'<pre data-language="Zenith"><code>{highlight_zenith(code)}</code></pre>'
 
-    headers, header_entries = render_catalog(sorted(SDK_HEADERS.glob("*.h")),
+    headers, header_entries = render_catalog(SDK_SOURCES,
                                              "sdk-source", "sdk-index", "Native SDK headers")
     examples, example_entries = render_catalog(sorted(EXAMPLES.glob("*.zen")),
                                                "source", "examples", "Zenith game examples")
@@ -274,11 +275,11 @@ def main():
         sources = stage / "source"
         sources.mkdir()
         for path in (*sorted(EXAMPLES.glob("*.zen")), EXAMPLES / "lantern" / "render.cpp",
-                     *sorted((SITE / "snippets").glob("*.zen"))):
+                     *sorted((ROOT / "examples").glob("0*/*.zen"))):
             shutil.copy2(path, sources)
         sdk_source = stage / "sdk-source"
         sdk_source.mkdir()
-        for header in sorted(SDK_HEADERS.glob("*.h")):
+        for header in SDK_SOURCES:
             shutil.copy2(header, sdk_source)
         render_pages(stage, sources)
         demo = stage / "gameplay-input.html"

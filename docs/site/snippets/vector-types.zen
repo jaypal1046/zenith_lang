@@ -1,7 +1,0 @@
-import std.io;
-
-Void main() {
-    let velocity = Vec2(3.0, 4.0);
-    let displacement = velocity * 2;
-    println("Distance: " + displacement.length());
-}

@@ -1,8 +1,8 @@
 <h2 id="make-a-small-reproducer">Make a small reproducer</h2>
 <p>Start with a single <code>.zen</code> file that exercises the feature. For a behavior change, write down the expected output and an input that should fail. Build the compiler with <code>.\build.bat</code> from the Windows checkout, then run the source through the relevant backend.</p>
 <pre data-language="PowerShell"><code>New-Item -ItemType Directory -Force build\compiler-lab | Out-Null
-.\zenith.exe docs/site/snippets/hello.zen -target cpp -o build/compiler-lab/hello.cpp
-.\zenith.exe docs/site/snippets/hello.zen -target web -o build/compiler-lab/hello.html</code></pre>
+.\zenith.exe examples/01-basics/hello.zen -target cpp -o build/compiler-lab/hello.cpp
+.\zenith.exe examples/01-basics/hello.zen -target web -o build/compiler-lab/hello.html</code></pre>
 <p>For a native behavior change, compile the C++ and run it using the <a href="first-program.html#compile-and-run">native build commands</a> with the generated file path. For a browser behavior change, open the generated HTML using the web target's runtime.</p>
 
 <h2 id="trace-a-language-feature">Trace the feature through the compiler</h2>

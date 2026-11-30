@@ -6628,6 +6628,8 @@ void JSCodeGenerator::generateFunction(FunctionNode* node) {
             } else if (node->function_name == "getAxis") {
                 indent(); output << "const keys = globalThis.window?._zenith_keys;\n";
                 indent(); output << "return (keys?.[" << second_arg << "] ? 1 : 0) - (keys?.[" << first_arg << "] ? 1 : 0);\n";
+            } else if (node->function_name == "emitPlatformEvent") {
+                indent(); output << "zenith.emitPlatformEvent(" << first_arg << ", " << second_arg << ");\n";
             } else if (node->function_name == "getMouseX") {
                 indent(); output << "return globalThis.window?._zenith_mouseX ?? 0;\n";
             } else if (node->function_name == "getMouseY") {
@@ -6756,7 +6758,8 @@ void JSCodeGenerator::generateOrchestration(AgentOrchestrationNode* node) {
     indent(); output << "}\n";
 }
 
-std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode) {
+std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode,
+                                      const std::string& project_head) {
     output.str("");
     output.clear();
     
@@ -7109,6 +7112,7 @@ std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode)
     }
     if (!is_module_mode) {
         output << "    </script>\n";
+        if (!project_head.empty()) output << project_head << '\n';
         output << "</head>\n<body>\n";
         output << "    <div id=\"zenith-ui-root\">" << pre_rendered_html << "</div>\n\n";
         output << "    <script>\n";
@@ -7169,6 +7173,11 @@ std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode)
     output << "            window.zenithRouter = new ZenithRouter();\n";
     output << "        }\n\n";
     output << "        const zenith = {\n";
+    output << "            emitPlatformEvent(name, payload) {\n";
+    output << "                if (typeof CustomEvent === 'function') {\n";
+    output << "                    globalThis.window?.dispatchEvent(new CustomEvent('zenith:platform', { detail: { name, payload } }));\n";
+    output << "                }\n";
+    output << "            },\n";
     output << "            runGameLoop: function(game) {\n";
     output << "                if (game.init) game.init();\n";
     output << "                const root = document.getElementById('zenith-ui-root');\n";
@@ -7934,7 +7943,7 @@ std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode)
     }
     
     if (!is_module_mode) {
-        output << "        window.onload = async () => {\n";
+        output << "        window.addEventListener('load', async () => {\n";
         output << "            if (typeof wasmPromises !== 'undefined' && wasmPromises.length > 0) {\n";
         output << "                zenith.println('[WASM] Waiting for ' + wasmPromises.length + ' WASM module(s)...');\n";
         output << "                await Promise.all(wasmPromises);\n";
@@ -7971,6 +7980,7 @@ std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode)
         output << "            }\n";
         output << "            if (typeof println === 'undefined') window.println = (msg) => zenith.println(msg);\n";
         output << "            if (typeof print === 'undefined') window.print = (msg) => zenith.print(msg);\n";
+        output << "            zenith.emitPlatformEvent('app:startup', '');\n";
         if (!routes.empty()) {
             for (const auto& route : routes) {
                 output << "            window.zenithRouter.register(\"" << route.first << "\", " << route.second << ");\n";
@@ -7979,7 +7989,7 @@ std::string JSCodeGenerator::generate(ProgramNode* program, bool is_module_mode)
         } else {
             output << "            main();\n";
         }
-        output << "        };\n";
+        output << "        });\n";
         output << "    </script>\n";
         output << "</body>\n</html>\n";
     } else {

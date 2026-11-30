@@ -12,6 +12,7 @@
 #include <memory>
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 
 #ifdef _WIN32
 #include <fcntl.h>
@@ -320,123 +321,84 @@ void sendResponse(const std::string& response_json) {
     std::cout << "Content-Length: " << response_json.length() << "\r\n\r\n" << response_json << std::flush;
 }
 
+static std::filesystem::path fileUriPath(const std::string& uri) {
+    constexpr std::string_view scheme = "file://";
+    if (uri.compare(0, scheme.size(), scheme) != 0) return {};
+    const std::string_view encoded(uri.data() + scheme.size(), uri.size() - scheme.size());
+    if (encoded.empty()) return {};
+    std::string path;
+    for (size_t i = 0; i < encoded.size(); ++i) {
+        if (encoded[i] == '%' && i + 2 < encoded.size()) {
+            unsigned value = 0;
+            const char* end = encoded.data() + i + 3;
+            const auto parsed = std::from_chars(encoded.data() + i + 1, end, value, 16);
+            if (parsed.ptr == end && parsed.ec == std::errc{}) {
+                path += static_cast<char>(value);
+                i += 2;
+                continue;
+            }
+        }
+        path += encoded[i];
+    }
+#ifdef _WIN32
+    if (path.size() >= 3 && path[0] == '/' && path[2] == ':') path.erase(0, 1);
+#endif
+    if (encoded.front() != '/') path.insert(0, "//");
+    return std::filesystem::u8path(path).lexically_normal();
+}
+
+static std::string escapeDiagnosticJson(const std::string& text) {
+    std::string escaped;
+    for (char c : text) {
+        switch (c) {
+            case '"': escaped += "\\\""; break;
+            case '\\': escaped += "\\\\"; break;
+            case '\n': escaped += "\\n"; break;
+            case '\r': escaped += "\\r"; break;
+            case '\t': escaped += "\\t"; break;
+            default: escaped += c; break;
+        }
+    }
+    return escaped;
+}
+
 void publishDiagnostics(const std::string& uri, const std::string& content) {
-    // Intercept std::cerr errors
-    std::streambuf* old_cerr = std::cerr.rdbuf();
-    std::stringstream error_ss;
-    std::cerr.rdbuf(error_ss.rdbuf());
+    text_cache[uri] = content;
+    const auto path = fileUriPath(uri);
+    std::string diagnostics;
+    const auto report = [&](const std::string& message, int line, int column) {
+        if (!diagnostics.empty()) diagnostics += ',';
+        const auto lsp_line = std::to_string(std::max(0, line - 1));
+        const auto lsp_col = std::max(0, column - 1);
+        diagnostics += "{\"range\":{\"start\":{\"line\":" + lsp_line +
+            ",\"character\":" + std::to_string(lsp_col) + "},\"end\":{\"line\":" + lsp_line +
+            ",\"character\":" + std::to_string(lsp_col + 1) +
+            "}},\"severity\":1,\"message\":\"" + escapeDiagnosticJson(message) + "\"}";
+    };
 
-    // Tokenize and Parse
-    Lexer lexer(content);
-    auto tokens = lexer.tokenize();
-    Parser parser(tokens);
-    auto ast = parser.parseProgram();
-
-    // Run Semantic Analysis
-    if (ast) {
-        SemanticAnalyzer analyzer;
+    try {
+        Lexer lexer(content);
+        Parser parser(lexer.tokenize(), true);
+        auto ast = parser.parseProgram();
+        if (!path.empty()) resolveProjectImports(*ast, path);
+        SemanticAnalyzer analyzer([&](const std::string& message, const ASTNode* node, const std::string& imported) {
+            if (imported.empty()) report(message, node ? node->line : 1, node ? node->column : 1);
+        });
+        analyzer.setSourcePath(path.u8string());
         analyzer.analyze(ast.get());
-        // Cache AST for hover support
-        ast_cache[uri] = std::shared_ptr<ProgramNode>(ast.release());
-        // Cache raw text for formatting
-        text_cache[uri] = content;
+        // Editor positions here belong to the active file.
+        auto& statements = ast->statements;
+        statements.erase(std::remove_if(statements.begin(), statements.end(), [](const auto& stmt) {
+            return !stmt->imported_from.empty();
+        }), statements.end());
+        ast_cache[uri] = std::move(ast);
+    } catch (const ParseError& error) {
+        ast_cache.erase(uri);
+        report(error.what(), error.line, error.column);
     }
 
-    // Restore std::cerr
-    std::cerr.rdbuf(old_cerr);
-    
-    std::string errors = error_ss.str();
-    std::stringstream err_stream(errors);
-    std::string line_str;
-    
-    std::string diagnostics_json = "[";
-    bool first_diag = true;
-
-    while (std::getline(err_stream, line_str)) {
-        if (line_str.empty()) continue;
-
-        int line_num = 1;
-        int col_num = 1;
-        std::string message;
-
-        // Example: [Semantic Error] main.zen:12:15: Variable 'x' is not declared
-        size_t sem_err = line_str.find("[Semantic Error]");
-        if (sem_err != std::string::npos) {
-            size_t colon1 = line_str.find(':', sem_err);
-            if (colon1 != std::string::npos) {
-                size_t colon2 = line_str.find(':', colon1 + 1);
-                if (colon2 != std::string::npos) {
-                    size_t colon3 = line_str.find(':', colon2 + 1);
-                    if (colon3 != std::string::npos) {
-                        try {
-                            line_num = std::stoi(line_str.substr(colon1 + 1, colon2 - colon1 - 1));
-                            col_num = std::stoi(line_str.substr(colon2 + 1, colon3 - colon2 - 1));
-                        } catch (...) {}
-                        message = line_str.substr(colon3 + 1);
-                    }
-                }
-            }
-        }
-        else {
-            // Example: Parser Error: Expected a type at line 12
-            size_t parser_err = line_str.find("Parser Error: ");
-            if (parser_err != std::string::npos) {
-                size_t at_line = line_str.rfind(" at line ");
-                if (at_line != std::string::npos) {
-                    try {
-                        line_num = std::stoi(line_str.substr(at_line + 9));
-                    } catch (...) {}
-                    col_num = 1;
-                    message = line_str.substr(parser_err + 14, at_line - parser_err - 14);
-                } else {
-                    message = line_str.substr(parser_err + 14);
-                }
-            }
-        }
-
-        if (message.empty()) {
-            message = line_str;
-        }
-
-        // Clean up message spacing / escapes
-        // Escape quotes for JSON
-        std::string escaped_message;
-        for (char c : message) {
-            if (c == '"') escaped_message += "\\\"";
-            else if (c == '\\') escaped_message += "\\\\";
-            else if (c == '\n') escaped_message += "\\n";
-            else if (c == '\r') escaped_message += "\\r";
-            else if (c == '\t') escaped_message += "\\t";
-            else escaped_message += c;
-        }
-        
-        // Remove leading spaces
-        if (!escaped_message.empty() && escaped_message[0] == ' ') {
-            escaped_message = escaped_message.substr(1);
-        }
-
-        if (!first_diag) diagnostics_json += ",";
-        first_diag = false;
-
-        // Convert 1-indexed to 0-indexed for LSP
-        int lsp_line = std::max(0, line_num - 1);
-        int lsp_col = std::max(0, col_num - 1);
-
-        diagnostics_json += "{";
-        diagnostics_json += "\"range\":{\"start\":{\"line\":" + std::to_string(lsp_line) + ",\"character\":" + std::to_string(lsp_col) + "},";
-        diagnostics_json += "\"end\":{\"line\":" + std::to_string(lsp_line) + ",\"character\":" + std::to_string(lsp_col + 5) + "}},";
-        diagnostics_json += "\"severity\":1,"; // 1 = Error
-        diagnostics_json += "\"message\":\"" + escaped_message + "\"";
-        diagnostics_json += "}";
-    }
-    diagnostics_json += "]";
-
-    std::string notif_json = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{";
-    notif_json += "\"uri\":\"" + uri + "\",";
-    notif_json += "\"diagnostics\":" + diagnostics_json;
-    notif_json += "}}";
-    
-    sendResponse(notif_json);
+    sendResponse("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\""
+        + escapeDiagnosticJson(uri) + "\",\"diagnostics\":[" + diagnostics + "]}}");
 }
 
 void handleHover(const std::string& id_str, const std::string& uri, int line_0, int col_0) {
@@ -825,6 +787,13 @@ void runLspServer() {
                 std::string text = val["params"]["text"].str_val;
                 publishDiagnostics(uri, text);
             }
+        }
+        else if (method == "textDocument/didClose") {
+            const auto& uri = val["params"]["textDocument"]["uri"].str_val;
+            text_cache.erase(uri);
+            ast_cache.erase(uri);
+            sendResponse("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\""
+                + escapeDiagnosticJson(uri) + "\",\"diagnostics\":[]}}");
         }
         else if (method == "textDocument/hover") {
             std::string uri = val["params"]["textDocument"]["uri"].str_val;

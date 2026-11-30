@@ -17,23 +17,23 @@ cd my_game
 
 The game template creates `lib/main.zen` as the entry point, `lib/scenes/starter_scene.zen` for the scene, and `lib/game/movement.zen` for shared movement rules. It also provides `assets/`, a sample harness in `tests/`, and a README with commands and controls. [Game project standard](../PROJECT_STANDARD.md)
 
+New projects include all six platform folders by default. Use `zenith create my_game --platforms windows,web` to generate a subset, or clear the platforms you want to omit in Studio’s **New Zenith Project** dialog.
+
 ## Step 2. Build and run the starter scene
 
-On Windows with GCC available on PATH:
+Run the following from the project folder with a C++17 toolchain on PATH. Zenith finds the shared runtime headers beside the compiler.
 
-```bat
-desktopuild.bat
+```bash
+zenith run
 ```
 
-Run `zenith run -d web` to open the same 2D starter in a browser. Edit `lib/scenes/starter_scene.zen` to change the scene. On macOS or Linux, the template also supplies `bash desktop/build.sh`.
+Run `zenith run -d web` to open the same 2D starter in a browser. Edit `lib/scenes/starter_scene.zen` to change the scene.
 
 ## Step 3. Run the gameplay harness
 
-```bat
-testsun_gameplay_harness.bat
+```bash
+zenith test
 ```
-
-On macOS or Linux, use `bash tests/run_gameplay_harness.sh`.
 
 ## Step 4. Explore language features
 

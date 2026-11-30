@@ -27,7 +27,7 @@ Use `onLoad()` to initialize entities, cameras, and assets. Read input in `onFra
 
 | Path | Purpose |
 | --- | --- |
-| `zenith.yaml` | Project name, version, description, and dependencies. |
+| `zenith.yaml` | Project name, version, description, scaffolded platforms, and dependencies. |
 | `lib/main.zen` | Shared entry for CLI and Studio. |
 | `lib/scenes/` | Scene files, starting with `starter_scene.zen`. |
 | `lib/game/` | Shared game rules, starting with `movement.zen`. Add a file when the rule has a clear responsibility or needs independent tests. |
@@ -36,9 +36,7 @@ Use `onLoad()` to initialize entities, cameras, and assets. Read input in `onFra
 | `README.md` | Setup, controls, and commands for a developer opening the project. |
 | `build/` | Generated output from CLI and Studio. Studio replaces its development output in `build/dev/` and writes release output to `build/release/`. |
 
-The generator also provides an `include/` copy of the SDK headers and compatibility scripts under `desktop/`. Use `zenith run` from the project root for the day-to-day workflow. Quoted imports such as `import "../game/movement.zen";` resolve relative to their source file. Entry discovery still accepts `src/main.zen` and `main.zen` for existing projects.
-
-The default game starter uses an asset-free 2D scene and runs from the same source on Windows and Web. The UI app template uses `UI` components and `app.build().render()`. Console and package programs can run their logic directly in `main()`.
+`zenith create my_game` adds build files for Windows, Linux, macOS, Android, iOS, and Web. In Studio, clear any platforms you want to omit in **New Zenith Project**. In the CLI, use `zenith create my_game --platforms windows,web`. Zenith records the selection in `zenith.yaml`. The build or run command selects the current build target independently.
 
 ## Platform contract
 
@@ -50,8 +48,10 @@ Flutter's documentation makes two boundaries explicit. Browser code has differen
 | --- | --- | --- |
 | Windows | Native desktop CLI and Studio preview. | Build and launch from a clean checkout. Verify the required 2D or 3D renderer, input, audio, and release assets on Windows. |
 | Web | HTML and JavaScript with the 2D browser runtime. | Load through a local HTTP server and test supported browsers, keyboard or touch, resizing, and required assets. |
-| macOS and Linux | Host C++ build paths. | Run the same project and smoke tests on each native host, including focus, input, and rendering. |
-| Android and iOS | Zenith CLI produces C++ for downstream tooling. | Install a packaged build on a device. Exercise controls, pause and resume, required services, and the release signing flow. |
+| macOS | The CMake scaffold builds an app bundle. The current game loop uses terminal output. | Verify the bundle and its assets on a Mac. |
+| Linux | The build script stages a host executable and assets. The current game loop uses terminal output. | Build and run on the Linux distributions you intend to support. |
+| Android | The generated Gradle project translates Zenith, builds a native shared library, and packages an APK. The current Android game loop is headless. | Verify launch and Logcat on a device. On-screen rendering, touch input, and runtime access to APK assets need platform support. |
+| iOS | The CMake scaffold builds an Xcode simulator bundle. The UIKit launcher runs the current headless game loop. | Verify the simulator build and device signing on macOS. On-screen game rendering and touch input need platform support. |
 | WebAssembly | Generates WAT and a loader. | Verify compilation to a browser-loadable binary and runtime capability coverage before treating it as a game deployment target. |
 
 Use the same target checks for the starter and for any first-party SDK feature advertised across platforms. A build check establishes that code compiles. A runtime check establishes that the program opens, renders, responds to input, and shuts down on the target. A release check establishes that deployed output includes the assets and configuration it needs.

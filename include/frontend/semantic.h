@@ -8,6 +8,7 @@
 #include <vector>
 #include <iostream>
 #include <regex>
+#include <functional>
 
 // A simple symbol table to track variables in scope
 class SymbolTable {
@@ -47,6 +48,9 @@ public:
 };
 
 class SemanticAnalyzer {
+public:
+    using DiagnosticSink = std::function<void(const std::string&, const ASTNode*, const std::string&)>;
+
 private:
     SymbolTable* current_scope;
     bool has_errors = false;
@@ -61,14 +65,21 @@ private:
     std::unordered_map<std::string, AgentOrchestrationNode*> orchestrations;
     std::vector<std::unique_ptr<InterfaceDeclNode>> builtin_interfaces;
     std::string source_path;
+    std::string imported_source;
+    DiagnosticSink diagnostic_sink;
 
     void error(const std::string& msg, ASTNode* node = nullptr) {
+        has_errors = true;
+        if (diagnostic_sink) {
+            diagnostic_sink(msg, node, imported_source);
+            return;
+        }
         std::cerr << "[Semantic Error]";
         if (node && node->line > 0) {
-            std::cerr << " main.zen:" << node->line << ":" << node->column << ":";
+            std::cerr << " " << (imported_source.empty() ? (source_path.empty() ? "main.zen" : source_path) : imported_source)
+                      << ":" << node->line << ":" << node->column << ":";
         }
         std::cerr << " " << msg << "\n";
-        has_errors = true;
     }
 
     void analyzeAgenticFunction(AgenticFunctionNode* node);
@@ -89,7 +100,8 @@ private:
     bool isAssignable(const std::string& source, const std::string& target);
 
 public:
-    SemanticAnalyzer() : current_scope(new SymbolTable()) {}
+    explicit SemanticAnalyzer(DiagnosticSink sink = {})
+        : current_scope(new SymbolTable()), diagnostic_sink(std::move(sink)) {}
     ~SemanticAnalyzer() { delete current_scope; }
 
     void setSourcePath(std::string path) { source_path = std::move(path); }

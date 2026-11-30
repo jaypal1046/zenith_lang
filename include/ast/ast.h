@@ -28,6 +28,7 @@ class ASTNode {
 public:
     int line = 0;
     int column = 0;
+    std::string imported_from; // Set on top-level declarations loaded from another file.
     virtual ~ASTNode() = default;
 };
 

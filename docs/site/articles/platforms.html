@@ -6,10 +6,12 @@
 <table>
   <thead><tr><th scope="col">Platform</th><th scope="col">Current development path</th></tr></thead>
   <tbody>
-    <tr><th scope="row">Windows</th><td><code>zenith run</code> builds and launches the native desktop project using GCC. The SDK verifier includes optional window, input, and GPU checks.</td></tr>
-    <tr><th scope="row">Web</th><td><code>zenith run -d web</code> generates HTML and JavaScript and opens the default browser. The playable input example uses the 2D canvas runtime.</td></tr>
-    <tr><th scope="row">Linux and macOS</th><td><code>zenith run</code> invokes the host C++ toolchain. Native rendering and input parity still need platform testing.</td></tr>
-    <tr><th scope="row">Android and iOS</th><td><code>zenith run -d android</code> and <code>zenith run -d ios</code> generate C++ for platform build scripts. Packaging and deployment are handled there. iOS requires macOS.</td></tr>
+    <tr><th scope="row">Windows</th><td>Run <code>windows\build.bat</code> to stage the native executable and assets in <code>build/windows/</code>. Use <code>zenith run -d windows</code> for development.</td></tr>
+    <tr><th scope="row">Web</th><td>Run <code>web\build.bat</code> on Windows or <code>sh web/build.sh</code> on macOS and Linux. Serve <code>build/web/</code> with a static HTTP server.</td></tr>
+    <tr><th scope="row">Linux</th><td>Run <code>sh linux/build.sh</code> on Linux to stage the executable and assets in <code>build/linux/</code>. The current game loop uses terminal output.</td></tr>
+    <tr><th scope="row">macOS</th><td>Run <code>sh mac/build-bundle.sh</code> on a Mac with CMake and the Xcode command-line tools to build a local app bundle. The current game loop uses terminal output.</td></tr>
+    <tr><th scope="row">Android</th><td>Open the generated <code>android/</code> project in Android Studio or run its Gradle Wrapper with <code>assembleDebug</code>. Gradle transpiles and compiles the Zenith entry point and packages the APK. The current native runtime uses a headless game loop.</td></tr>
+    <tr><th scope="row">iOS</th><td>Run <code>sh ios/build-simulator.sh</code> on macOS with CMake and Xcode to build the simulator bundle. The UIKit launcher starts the headless Zenith game loop.</td></tr>
     <tr><th scope="row">WebAssembly</th><td><code>zenith build -d wasm</code> generates WAT and a loader in <code>build/</code>. Use the HTML and JavaScript target for <a href="input.html">browser input</a>.</td></tr>
   </tbody>
 </table>

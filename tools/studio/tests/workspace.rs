@@ -113,8 +113,11 @@ fn game_template_builds_same_scene_for_desktop_and_web() {
     assert!(project.join("lib/game/movement.zen").is_file());
     assert!(project.join("README.md").is_file());
     assert!(project.join("tests/gameplay_harness.cpp").is_file());
-    let scene_header = fs::read_to_string(project.join("include/zenith/game/zenith_scene.h")).unwrap();
-    assert!(scene_header.contains("class Scene {"));
+    assert!(!project.join("include").exists());
+    assert!(!project.join("desktop").exists());
+    for platform in ["windows", "linux", "mac", "android", "ios", "web"] {
+        assert!(project.join(platform).join("README.md").is_file(), "{platform}");
+    }
 
     for (target, output) in [("desktop", "build/starter.exe"), ("web", "build/index.html")] {
         let build = cli(&project, &["build", "--device", target, "--profile", "debug"]);
@@ -237,14 +240,32 @@ fn project_creation_run_configuration_and_crash_recovery() {
     };
     let project = directory.join("Game with spaces");
     post_action(workspace.window, 211);
-    let dialog = find_dialog("New Zenith Project", 102);
+    let dialog = find_dialog("New Zenith Project", 205);
     set_text(item(dialog, 100), "Game with spaces");
     set_text(item(dialog, 101), &directory.display().to_string());
+    for id in 200..206 {
+        let checkbox = item(dialog, id);
+        assert_eq!(unsafe { SendMessageW(checkbox, BM_GETCHECK, 0, 0) }, 1);
+        unsafe { SendMessageW(checkbox, BM_CLICK, 0, 0); }
+    }
+    assert_eq!(unsafe { IsWindowEnabled(item(dialog, 1)) }, 0);
+    for id in [200, 205] {
+        unsafe { SendMessageW(item(dialog, id), BM_CLICK, 0, 0); }
+    }
+    assert_ne!(unsafe { IsWindowEnabled(item(dialog, 1)) }, 0);
     post_action(dialog, 1);
     wait("Zenith CLI creates and opens a game project", 45, || {
         (text(workspace.window) == studio_title(&project) && text(item(workspace.window, 115)) == "Project opened").then_some(())
     });
-    assert!(project.join("zenith.yaml").is_file());
+    let manifest = fs::read_to_string(project.join("zenith.yaml")).unwrap();
+    assert!(manifest.contains("platforms: [windows, web]"));
+    assert!(project.join("windows/README.md").is_file());
+    assert!(project.join("web/README.md").is_file());
+    assert!(project.join("windows/build.bat").is_file());
+    assert!(project.join("web/build.bat").is_file());
+    for platform in ["linux", "mac", "android", "ios"] {
+        assert!(!project.join(platform).exists(), "{platform}");
+    }
     assert!(project.join("lib/main.zen").is_file());
 
     fs::create_dir(project.join("runtime data")).unwrap();

@@ -33,7 +33,8 @@ private:
     std::string generateExpression(ExprNode* expr);
 
 public:
-    std::string generate(ProgramNode* program, bool is_module_mode = false);
+    std::string generate(ProgramNode* program, bool is_module_mode = false,
+                         const std::string& project_head = "");
 };
 
 #endif // JS_CODEGEN_H

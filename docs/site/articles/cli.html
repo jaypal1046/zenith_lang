@@ -1,6 +1,8 @@
 <h2 id="create-a-project">Create a project</h2>
-<pre data-language="PowerShell"><code>.\zenith.exe create my_game</code></pre>
-<p>Creates a game project with <code>lib/main.zen</code>, desktop build scripts, and a gameplay harness. <code>--template=game</code> selects the same template explicitly. The CLI also accepts <code>--template=app</code> and <code>--template=package</code>.</p>
+<pre data-language="PowerShell"><code>.\zenith.exe create my_game
+.\zenith.exe create desktop_game --platforms windows,web</code></pre>
+<p>Creates a game project with <code>lib/main.zen</code>, a starter scene, assets folders, and a gameplay harness. Native builds use the shared SDK headers from the Zenith installation. The CLI also accepts <code>--template=app</code> and <code>--template=package</code>.</p>
+<p>Windows, Linux, macOS, Android, iOS, and Web folders are created by default. Use <code>--platforms</code> with a comma-separated list of <code>windows</code>, <code>linux</code>, <code>mac</code>, <code>android</code>, <code>ios</code>, or <code>web</code> to choose folders. Studio shows the same options in <strong>New Zenith Project</strong>. The chosen platforms are written to <code>zenith.yaml</code>. Select the current build target separately with <code>-d</code>.</p>
 
 <h2 id="run-a-project">Run a project or file</h2>
 <pre data-language="Command syntax"><code>zenith run

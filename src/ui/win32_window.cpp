@@ -56,8 +56,9 @@ void Win32Window::create(const std::string& windowTitle, int w, int h) {
         wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
         wc.hbrBackground = (HBRUSH)(COLOR_WINDOW + 1);
         wc.lpszClassName = className;
-        wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
-        wc.hIconSm = LoadIcon(nullptr, IDI_APPLICATION);
+        wc.hIcon = LoadIconA(wc.hInstance, MAKEINTRESOURCEA(1));
+        if (!wc.hIcon) wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+        wc.hIconSm = wc.hIcon;
         
         if (!RegisterClassEx(&wc)) {
             throw std::runtime_error("Failed to register window class");

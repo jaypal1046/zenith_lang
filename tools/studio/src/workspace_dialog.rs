@@ -4,19 +4,37 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::Controls::BST_CHECKED;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 struct Dialog {
     result: Option<bool>,
     comparison: Option<[HWND; 2]>,
+    checkboxes: Vec<HWND>,
+}
+
+impl Dialog {
+    fn can_submit(&self) -> bool {
+        self.checkboxes.is_empty()
+            || self.checkboxes.iter().any(|&checkbox| unsafe {
+                SendMessageW(checkbox, BM_GETCHECK, 0, 0) == BST_CHECKED as isize
+            })
+    }
 }
 
 unsafe extern "system" fn dialog_proc(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let state = GetWindowLongPtrW(window, GWLP_USERDATA) as *mut Dialog;
     match message {
         WM_COMMAND if !state.is_null() && w >> 16 == 0 && matches!(w & 0xffff, 1 | 2) => {
-            (*state).result = Some(w & 0xffff == 1);
+            let accepted = w & 0xffff == 1;
+            if !accepted || (*state).can_submit() {
+                (*state).result = Some(accepted);
+            }
+            return 0;
+        }
+        WM_COMMAND if !state.is_null() && (*state).checkboxes.contains(&(l as HWND)) => {
+            EnableWindow(GetDlgItem(window, 1), (*state).can_submit() as i32);
             return 0;
         }
         WM_CLOSE if !state.is_null() => {
@@ -95,6 +113,7 @@ unsafe fn in_dialog<T>(
     let mut state = Dialog {
         result: None,
         comparison: None,
+        checkboxes: Vec::new(),
     };
     SetWindowLongPtrW(window, GWLP_USERDATA, &mut state as *mut _ as isize);
     let (focus, fields) = populate(window, &mut state);
@@ -124,8 +143,11 @@ unsafe fn in_dialog<T>(
                 && !fields.is_empty()
                 && SendMessageW(msg.hwnd, CB_GETDROPPEDSTATE, 0, 0) == 0
             {
-                state.result = Some(GetDlgCtrlID(msg.hwnd) != 2);
-                break;
+                let accepted = GetDlgCtrlID(msg.hwnd) != 2;
+                if !accepted || state.can_submit() {
+                    state.result = Some(accepted);
+                    break;
+                }
             }
         }
         if IsDialogMessageW(window, &msg) == 0 {
@@ -152,16 +174,22 @@ pub fn form(
     title: &str,
     note: &str,
     fields: &[Field<'_>],
+    platform_labels: &[&str],
     font: HFONT,
-) -> Option<Vec<String>> {
+) -> Option<(Vec<String>, Vec<bool>)> {
+    let platform_height = if platform_labels.is_empty() {
+        0
+    } else {
+        27 + 25 * platform_labels.len().div_ceil(3) as i32
+    };
     unsafe {
         in_dialog(
             owner,
             title,
             610,
-            133 + fields.len() as i32 * 55,
+            133 + fields.len() as i32 * 55 + platform_height,
             false,
-            |window, _| {
+            |window, dialog| {
                 let note = control(window, "STATIC", note, 0, 10);
                 MoveWindow(note, 14, 12, 570, 34, 0);
                 let mut controls = Vec::with_capacity(fields.len());
@@ -210,10 +238,26 @@ pub fn form(
                     controls.push(input);
                     position += 55;
                 }
+                if !platform_labels.is_empty() {
+                    let label = control(window, "STATIC", "Platforms", 0, 30);
+                    MoveWindow(label, 14, position, 565, 20, 0);
+                    SendMessageW(label, WM_SETFONT, font as usize, 0);
+                    for (index, label) in platform_labels.iter().enumerate() {
+                        let checkbox = control(window, "BUTTON", label, WS_TABSTOP | BS_AUTOCHECKBOX as u32,
+                                               200 + index);
+                        let column = (index % 3) as i32;
+                        let row = (index / 3) as i32;
+                        MoveWindow(checkbox, 14 + column * 187, position + 22 + row * 25, 177, 23, 0);
+                        SendMessageW(checkbox, WM_SETFONT, font as usize, 0);
+                        SendMessageW(checkbox, BM_SETCHECK, BST_CHECKED as usize, 0);
+                        dialog.checkboxes.push(checkbox);
+                    }
+                    position += platform_height;
+                }
                 let ok = control(
                     window,
                     "BUTTON",
-                    "OK",
+                    if platform_labels.is_empty() { "OK" } else { "Create" },
                     WS_TABSTOP | BS_DEFPUSHBUTTON as u32,
                     1,
                 );
@@ -223,11 +267,14 @@ pub fn form(
                 for child in [note, ok, cancel] {
                     SendMessageW(child, WM_SETFONT, font as usize, 0);
                 }
-                (controls.first().copied().unwrap_or(ok), controls)
+                let focus = controls.first().copied().unwrap_or(ok);
+                controls.extend(&dialog.checkboxes);
+                (focus, controls)
             },
             |controls| {
-                controls
-                    .into_iter()
+                let (inputs, checkboxes) = controls.split_at(fields.len());
+                let values = inputs
+                    .iter().copied()
                     .zip(fields)
                     .map(|(control, field)| {
                         if field.choices.is_empty() {
@@ -237,7 +284,11 @@ pub fn form(
                             field.choices.get(index).unwrap_or(&field.value).to_string()
                         }
                     })
-                    .collect()
+                    .collect();
+                let checked = checkboxes.iter().map(|&checkbox| {
+                    SendMessageW(checkbox, BM_GETCHECK, 0, 0) == BST_CHECKED as isize
+                }).collect();
+                (values, checked)
             },
         )
     }

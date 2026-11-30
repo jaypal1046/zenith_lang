@@ -20,7 +20,7 @@ def payload():
                                                         "tools/studio/Cargo.toml", "tools/studio/Cargo.lock",
                                                         "tools/studio/src/main.rs", "LICENSE"]}
     files.update({path.relative_to(ROOT).as_posix(): path.read_bytes()
-                  for folder in ("include", "engine/include")
+                  for folder in ("include", "engine/include", "templates")
                   for path in (ROOT / folder).rglob("*") if path.is_file()})
     for name, source in {
         "async_scene_tasks": "examples/game_sdk/async_scene_tasks.zen",
@@ -44,7 +44,8 @@ def payload():
         "  g++ -std=c++17 -Iinclude example.cpp -o example.exe " + " ".join(LIBS) + "\n"
         "Run example.exe; it opens a native scene and exits after an async callback.\n\n"
         "SDK_MANIFEST.json records every source file hash and the snapshot identity.\n"
-        "No compiler binaries, toolchain libraries, game assets or third-party packages are bundled.\n"
+        "The platform project templates are included. The Android template includes the Gradle Wrapper.\n"
+        "Compiler binaries, toolchain libraries and game assets are external to this source snapshot.\n"
         "The toolchain and Windows system libraries are external prerequisites.\n"
         "This source snapshot does not certify commercial readiness or fresh-machine compatibility.\n"
     ).encode()

@@ -1,0 +1,9 @@
+{
+    "name": "Zenith Application",
+    "short_name": "Zenith",
+    "start_url": "../",
+    "display": "standalone",
+    "icons": [
+        { "src": "assets/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    ]
+}

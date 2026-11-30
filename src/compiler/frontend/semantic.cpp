@@ -1948,7 +1948,7 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
 
         if (classes.count(ui->component_type)) {
             ClassDeclNode* class_decl = classes[ui->component_type];
-            if (class_decl->is_deprecated) {
+            if (class_decl->is_deprecated && !diagnostic_sink) {
                 std::cout << "Compiler Warning: Class '" << ui->component_type << "' at line " << ui->line
                           << " is deprecated" << (class_decl->deprecated_message.empty() ? "." : ": " + class_decl->deprecated_message) << "\n";
             }
@@ -1969,7 +1969,7 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
         }
         if (functions.count(ui->component_type)) {
             FunctionNode* fn = functions[ui->component_type];
-            if (fn->is_deprecated) {
+            if (fn->is_deprecated && !diagnostic_sink) {
                 std::cout << "Compiler Warning: Function '" << ui->component_type << "' at line " << ui->line
                           << " is deprecated" << (fn->deprecated_message.empty() ? "." : ": " + fn->deprecated_message) << "\n";
             }
@@ -2211,12 +2211,14 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
 static void addStandardModuleExports(ProgramNode& program) {
     bool import_input = false;
     bool import_game = false;
+    bool import_platform = false;
     std::set<std::string> declared;
     for (const auto& statement : program.statements) {
         if (const auto* module = dynamic_cast<const ImportNode*>(statement.get())) {
             if (module->kind != ImportNode::ImportKind::Module) continue;
             import_input |= module->module_name == "std.input";
             import_game |= module->module_name == "std.game";
+            import_platform |= module->module_name == "std.platform";
         } else if (const auto* function = dynamic_cast<const FunctionNode*>(statement.get())) {
             declared.insert(function->function_name);
         }
@@ -2251,6 +2253,9 @@ static void addStandardModuleExports(ProgramNode& program) {
         bind("clearGameInput", "Void");
     }
     if (import_game) bind("requestGameExit", "Void");
+    if (import_platform) {
+        bind("emitPlatformEvent", "Void", {{"String", "name"}, {"String", "payload"}});
+    }
 
     // Emit the bindings before game classes and functions that call them.
     program.statements.insert(program.statements.begin(), std::make_move_iterator(exports.begin()),
@@ -2258,8 +2263,6 @@ static void addStandardModuleExports(ProgramNode& program) {
 }
 
 bool SemanticAnalyzer::analyze(ProgramNode* program) {
-    std::cout << "3. Running Semantic Analysis...\n";
-
     classes.clear();
     interfaces.clear();
     functions.clear();
@@ -2339,6 +2342,7 @@ bool SemanticAnalyzer::analyze(ProgramNode* program) {
 
     // Second pass: Analyze all entities in scope
     for (const auto& stmt : program->statements) {
+        imported_source = stmt->imported_from;
         if (auto* var_decl = dynamic_cast<VarDeclNode*>(stmt.get())) {
             std::string expected_type = inferAndValidateVarDecl(var_decl);
             current_scope->define(var_decl->var_name, expected_type);
@@ -2497,11 +2501,11 @@ bool SemanticAnalyzer::analyze(ProgramNode* program) {
     }
 
     if (has_errors) {
-        std::cerr << "   [FAILED] Semantic Analysis found errors. Compilation aborted.\n";
+        if (!diagnostic_sink) std::cerr << "   [FAILED] Semantic Analysis found errors. Compilation aborted.\n";
         return false;
     }
 
-    std::cout << "   [OK] Semantic Analysis Passed. Code is statically sound.\n";
+    if (!diagnostic_sink) std::cout << "   [OK] Semantic Analysis Passed. Code is statically sound.\n";
     return true;
 }
 

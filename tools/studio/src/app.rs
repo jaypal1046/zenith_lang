@@ -2123,6 +2123,14 @@ impl App {
         fs::create_dir(&runtime)?;
         let executable = runtime.join(&artifact);
         fs::copy(destination.join(&artifact), &executable)?;
+        for file in fs::read_dir(&destination)? {
+            let file = file?;
+            if file.path().extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+                && file.file_type()?.is_file()
+            {
+                fs::copy(file.path(), runtime.join(file.file_name()))?;
+            }
+        }
         let mut command = self.build_profile.launch(&executable, &self.options.root)?;
         command.env("ZENITH_STUDIO_SCENE", runtime.join(SCENE_FILE));
         self.stop_game();
@@ -2354,12 +2362,22 @@ impl App {
         let fields = [
             Field { label: "Project name", value: "my_game", choices: &[] },
             Field { label: "Parent folder", value: &parent, choices: &[] },
-            Field { label: "Template", value: "game", choices: &["game", "package"] },
+            Field { label: "Template", value: "game", choices: &["game", "package", "app"] },
         ];
-        let note = format!("Compiler   {}", self.options.compiler.display());
-        let Some(values) = workspace_dialog::form(self.window, "New Zenith Project", &note, &fields, self.font) else {
+        let platforms = [
+            ("Windows", "windows"), ("Linux", "linux"), ("macOS", "mac"),
+            ("Android", "android"), ("iOS", "ios"), ("Web", "web"),
+        ];
+        let labels = platforms.map(|(label, _)| label);
+        let Some((values, checked)) = workspace_dialog::form(
+            self.window, "New Zenith Project", "Choose the platforms to include in your project.",
+            &fields, &labels, self.font,
+        ) else {
             return Ok(());
         };
+        let platforms = platforms.into_iter().zip(checked)
+            .filter_map(|((_, platform), checked)| checked.then_some(platform))
+            .collect::<Vec<_>>().join(",");
         let name = values[0].trim();
         let parent = values[1].trim();
         if name.is_empty() || parent.is_empty() || Path::new(name).components().count() != 1 {
@@ -2370,7 +2388,7 @@ impl App {
         let project = crate::project::resolve_safe_child(&parent, &parent, name)?;
         fs::create_dir(&project).map_err(|error| format!("Could not create {}. {error}", project.display()))?;
         let mut command = self.command();
-        command.current_dir(&project).args(["create", ".", "--template", &values[2]]);
+        command.current_dir(&project).args(["create", ".", "--template", &values[2], "--platforms", &platforms]);
         self.create = match Process::start(&mut command, null_mut()) {
             Ok(process) => Some(process),
             Err(error) => {
@@ -2397,7 +2415,7 @@ impl App {
             Field { label: "Target", value: self.run_profile.target.name(), choices: &["desktop", "web"] },
         ];
         let note = format!("Compiler   {}", self.options.compiler.display());
-        let Some(values) = workspace_dialog::form(self.window, "Run Configuration", &note, &fields, self.font) else {
+        let Some((values, _)) = workspace_dialog::form(self.window, "Run Configuration", &note, &fields, &[], self.font) else {
             return Ok(());
         };
         let path_field = |text: &str| (!text.trim().is_empty()).then(|| self.options.root.join(text.trim()));

@@ -457,6 +457,7 @@ public:
         wc.hInstance = hInstance;
         wc.lpszClassName = "ZenithWindowClass";
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+        wc.hIcon = LoadIconA(hInstance, MAKEINTRESOURCEA(1));
 
         RegisterClassA(&wc);
 
@@ -677,14 +678,10 @@ public:
 #endif
         return m_config.height;
     }
+#ifdef _WIN32
     HWND getHwnd() const {
-#ifdef _WIN32
         return m_hwnd;
-#else
-        return nullptr;
-#endif
     }
-#ifdef _WIN32
     bool isStudioViewport() const { return m_studioParent != nullptr; }
     bool studioPaused() const { return m_studioPaused; }
     bool consumeStudioStep() { const bool step = m_studioStep; m_studioStep = false; return step; }

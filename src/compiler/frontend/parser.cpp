@@ -1,7 +1,20 @@
 #include "frontend/parser.h"
 #include <iostream>
+#include <fstream>
+#include <set>
 
-Parser::Parser(std::vector<Token> t) : tokens(std::move(t)) {}
+Parser::Parser(std::vector<Token> t, bool recover_errors)
+    : tokens(std::move(t)), recover_errors(recover_errors) {}
+
+void Parser::fail(const std::string& message, int line, int column) const {
+    if (recover_errors) throw ParseError(message, line, column);
+    std::cerr << "Parser Error: " << message << " at line " << line << '\n';
+    std::exit(1);
+}
+
+void Parser::fail(const std::string& message) const {
+    fail(message, current().line, current().column);
+}
 
 const Token& Parser::current() const {
     if (pos >= tokens.size()) return tokens.back();
@@ -40,8 +53,7 @@ bool Parser::match(TokenType type, std::string_view value) {
 
 void Parser::expect(TokenType type, const std::string& error_msg) {
     if (!match(type)) {
-        std::cerr << "Parser Error: " << error_msg << " at line " << current().line << "\n";
-        exit(1);
+        fail(error_msg);
     }
 }
 
@@ -55,8 +67,7 @@ std::unique_ptr<TypeNode> Parser::parseType() {
     if (current().type == TokenType::TYPE || (current().type == TokenType::ID && std::isupper(static_cast<unsigned char>(current().value[0])))) {
         advance();
     } else {
-        std::cerr << "Parser Error: Expected a type (e.g., String, Int, or class name) at line " << current().line << "\n";
-        exit(1);
+        fail("Expected a type (e.g., String, Int, or class name)");
     }
     
     auto node = locate(std::make_unique<TypeNode>(type_name), start_tok);
@@ -68,8 +79,7 @@ std::unique_ptr<TypeNode> Parser::parseType() {
             node->generics.push_back(parseType());
         }
         if (!match(TokenType::OP, ">")) {
-            std::cerr << "Parser Error: Expected '>' to close generics at line " << current().line << "\n";
-            exit(1);
+            fail("Expected '>' to close generics");
         }
     }
     if (match(TokenType::OP, "?")) {
@@ -261,8 +271,7 @@ std::unique_ptr<PatternNode> Parser::parsePattern() {
         return locate(std::make_unique<IdentifierPatternNode>(name), start_tok);
     }
     
-    std::cerr << "Parser Error: Invalid pattern at line " << current().line << "\n";
-    exit(1);
+    fail("Invalid pattern");
 }
 
 std::unique_ptr<ExprNode> Parser::parseMatchExpression() {
@@ -683,9 +692,7 @@ std::unique_ptr<VarDeclNode> Parser::parseParameter(bool allow_untyped) {
     }
     if (!param_type) {
         if (!allow_untyped && !default_value) {
-            std::cerr << "Parser Error: Expected a typed parameter such as 'Float dt' or a default value after '"
-                      << param_name << "' at line " << start_tok.line << "\n";
-            exit(1);
+            fail("Expected a typed parameter such as 'Float dt' or a default value after '" + param_name + "'", start_tok.line, start_tok.column);
         }
         param_type = locate(std::make_unique<TypeNode>("Auto"), start_tok);
         param_type->is_inferred = true;
@@ -702,9 +709,7 @@ std::vector<std::unique_ptr<VarDeclNode>> Parser::parseParameters() {
     do {
         auto parameter = parseParameter();
         if (has_default && !parameter->initializer) {
-            std::cerr << "Parser Error: Required parameter '" << parameter->var_name
-                      << "' must come before parameters with defaults at line " << parameter->line << "\n";
-            exit(1);
+            fail("Required parameter '" + parameter->var_name + "' must come before parameters with defaults", parameter->line, parameter->column);
         }
         has_default = has_default || parameter->initializer != nullptr;
         parameters.push_back(std::move(parameter));
@@ -725,8 +730,7 @@ std::unique_ptr<FunctionNode> Parser::parseFunction(bool is_agentic, bool is_asy
                 generic_params.push_back(std::string(current().value));
                 advance();
             } else {
-                std::cerr << "Parser Error: Expected generic type parameter (e.g., T, U) at line " << current().line << "\n";
-                exit(1);
+                fail("Expected generic type parameter (e.g., T, U)");
             }
         } while (match(TokenType::PUNCT, ","));
         expect(TokenType::OP, "Expected '>' to close generic parameters");
@@ -764,8 +768,7 @@ std::unique_ptr<FunctionNode> Parser::parseFunction(bool is_agentic, bool is_asy
                         streaming = false;
                         advance();
                     } else {
-                        std::cerr << "Parser Error: Expected boolean for streaming at line " << current().line << "\n";
-                        exit(1);
+                        fail("Expected boolean for streaming");
                     }
                 } else if (key == "multimodal") {
                     if ((current().type == TokenType::KEYWORD || current().type == TokenType::ID) && current().value == "true") {
@@ -775,8 +778,7 @@ std::unique_ptr<FunctionNode> Parser::parseFunction(bool is_agentic, bool is_asy
                         multimodal = false;
                         advance();
                     } else {
-                        std::cerr << "Parser Error: Expected boolean for multimodal at line " << current().line << "\n";
-                        exit(1);
+                        fail("Expected boolean for multimodal");
                     }
                 } else if (key == "model") {
                     model = current().value;
@@ -786,16 +788,14 @@ std::unique_ptr<FunctionNode> Parser::parseFunction(bool is_agentic, bool is_asy
                         temp = std::stof(std::string(current().value));
                         advance();
                     } else {
-                        std::cerr << "Parser Error: Expected number for temperature at line " << current().line << "\n";
-                        exit(1);
+                        fail("Expected number for temperature");
                     }
                 } else if (key == "max_tokens" || key == "maxTokens") {
                     if (current().type == TokenType::INT) {
                         max_toks = std::stoi(std::string(current().value));
                         advance();
                     } else {
-                        std::cerr << "Parser Error: Expected integer for max_tokens at line " << current().line << "\n";
-                        exit(1);
+                        fail("Expected integer for max_tokens");
                     }
                 } else if (key == "tools") {
                     expect(TokenType::PUNCT, "Expected '[' for tools list");
@@ -804,8 +804,7 @@ std::unique_ptr<FunctionNode> Parser::parseFunction(bool is_agentic, bool is_asy
                             tools.push_back(std::string(current().value));
                             advance();
                         } else {
-                            std::cerr << "Parser Error: Expected tool name string at line " << current().line << "\n";
-                            exit(1);
+                            fail("Expected tool name string");
                         }
                         if (current().type == TokenType::PUNCT && current().value == ",") {
                             advance();
@@ -813,8 +812,7 @@ std::unique_ptr<FunctionNode> Parser::parseFunction(bool is_agentic, bool is_asy
                     }
                     expect(TokenType::PUNCT, "Expected ']' to end tools list");
                 } else {
-                    std::cerr << "Parser Error: Unknown agentic parameter '" << key << "' at line " << current().line << "\n";
-                    exit(1);
+                    fail("Unknown agentic parameter '" + key + "'");
                 }
             } else {
                 advance();
@@ -864,8 +862,7 @@ std::unique_ptr<ClassDeclNode> Parser::parseClass(bool is_managed) {
                 class_node->generic_params.push_back(std::string(current().value));
                 advance();
             } else {
-                std::cerr << "Parser Error: Expected generic type parameter (e.g., T, U) at line " << current().line << "\n";
-                exit(1);
+                fail("Expected generic type parameter (e.g., T, U)");
             }
         } while (match(TokenType::PUNCT, ","));
         expect(TokenType::OP, "Expected '>' to close generic parameters");
@@ -932,8 +929,7 @@ std::unique_ptr<ClassDeclNode> Parser::parseClass(bool is_managed) {
                 class_node->methods.push_back(parseFunction(is_agentic, is_async, std::move(return_type)));
             }
         } else {
-            std::cerr << "Parser Error: Unexpected token in class body at line " << current().line << "\n";
-            exit(1);
+            fail("Unexpected token in class body");
         }
     }
     
@@ -980,8 +976,7 @@ std::unique_ptr<InterfaceDeclNode> Parser::parseInterface() {
             fn->is_async = is_async;
             interface_node->methods.push_back(std::move(fn));
         } else {
-            std::cerr << "Parser Error: Unexpected token in interface body at line " << current().line << "\n";
-            exit(1);
+            fail("Unexpected token in interface body");
         }
     }
     
@@ -1013,8 +1008,7 @@ std::unique_ptr<AgentOrchestrationNode> Parser::parseOrchestration() {
                         orch_node->agents.push_back(std::string(current().value));
                         advance();
                     } else {
-                        std::cerr << "Parser Error: Expected agent function identifier at line " << current().line << "\n";
-                        exit(1);
+                        fail("Expected agent function identifier");
                     }
                     if (current().type == TokenType::PUNCT && current().value == ",") {
                         advance();
@@ -1025,8 +1019,7 @@ std::unique_ptr<AgentOrchestrationNode> Parser::parseOrchestration() {
                 orch_node->strategy = current().value;
                 expect(TokenType::STRING, "Expected strategy string literal");
             } else {
-                std::cerr << "Parser Error: Unknown orchestration key '" << key << "' at line " << current().line << "\n";
-                exit(1);
+                fail("Unknown orchestration key '" + key + "'");
             }
         } else {
             advance();
@@ -1110,8 +1103,7 @@ std::unique_ptr<ProgramNode> Parser::parseProgram() {
                 abi = std::string(current().value);
                 advance();
             } else {
-                std::cerr << "Parser Error: Expected ABI string after 'foreign' keyword at line " << current().line << "\n";
-                exit(1);
+                fail("Expected ABI string after 'foreign' keyword");
             }
             
             expect(TokenType::PUNCT, "Expected '{' to start foreign block");
@@ -1207,8 +1199,7 @@ std::unique_ptr<ProgramNode> Parser::parseProgram() {
                     pkg_or_url = std::string(current().value);
                     advance();
                 } else {
-                    std::cerr << "Parser Error: Expected URL/package string after 'import " << kind_str << "' at line " << current().line << "\n";
-                    exit(1);
+                    fail("Expected URL/package string after 'import " + kind_str + "'");
                 }
 
                 std::string target_filter = "";
@@ -1218,8 +1209,7 @@ std::unique_ptr<ProgramNode> Parser::parseProgram() {
                         target_filter = std::string(current().value);
                         advance();
                     } else {
-                        std::cerr << "Parser Error: Expected target identifier or string after 'for' at line " << current().line << "\n";
-                        exit(1);
+                        fail("Expected target identifier or string after 'for'");
                     }
                 }
 
@@ -1265,4 +1255,59 @@ std::unique_ptr<ProgramNode> Parser::parseProgram() {
     }
     
     return program;
+}
+
+namespace {
+
+void expandImports(ProgramNode& program, const std::filesystem::path& source,
+                   std::set<std::filesystem::path>& loaded) {
+    namespace fs = std::filesystem;
+    std::vector<std::unique_ptr<ASTNode>> statements;
+    for (auto& stmt : program.statements) {
+        const auto* import = dynamic_cast<const ImportNode*>(stmt.get());
+        fs::path path;
+        if (import) {
+            const auto module = fs::u8path(import->module_name);
+            if (module.extension() == ".zen") {
+                path = source.parent_path() / module;
+            } else if (import->kind == ImportNode::ImportKind::Zen) {
+                path = fs::path("lib") / module / "main.zen";
+            }
+        }
+        if (path.empty()) {
+            statements.push_back(std::move(stmt));
+            continue;
+        }
+
+        path = fs::absolute(path).lexically_normal();
+        if (!loaded.insert(path).second) continue;
+
+        std::ifstream file(path);
+        if (!file) {
+            throw ParseError("Could not open imported file: " + path.u8string(),
+                             import->line, import->column);
+        }
+        const std::string contents((std::istreambuf_iterator<char>(file)), {});
+
+        try {
+            Lexer lexer(contents);
+            Parser parser(lexer.tokenize(), true);
+            auto imported = parser.parseProgram();
+            for (auto& declaration : imported->statements) declaration->imported_from = path.u8string();
+            expandImports(*imported, path, loaded);
+            for (auto& declaration : imported->statements) statements.push_back(std::move(declaration));
+        } catch (const ParseError& error) {
+            throw ParseError(path.u8string() + " at line " + std::to_string(error.line) + ": " + error.what(),
+                             import->line, import->column);
+        }
+    }
+    program.statements = std::move(statements);
+}
+
+} // namespace
+
+void resolveProjectImports(ProgramNode& program, const std::filesystem::path& source) {
+    const auto entry = std::filesystem::absolute(source).lexically_normal();
+    std::set<std::filesystem::path> loaded{entry};
+    expandImports(program, entry, loaded);
 }

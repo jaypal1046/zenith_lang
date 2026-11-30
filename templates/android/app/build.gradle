@@ -1,0 +1,53 @@
+plugins {
+    id "com.android.application"
+}
+
+def gameDir = rootProject.projectDir.parentFile
+def androidOutput = new File(gameDir, "build/android")
+layout.buildDirectory.set(new File(androidOutput, "app"))
+
+def compiler = providers.gradleProperty("zenithCompiler")
+    .orElse(providers.environmentVariable("ZENITH_COMPILER"))
+def sdk = providers.gradleProperty("zenithSdkDir")
+    .orElse(providers.environmentVariable("ZENITH_SDK_ROOT"))
+
+android {
+    namespace "com.zenith.runtime"
+    compileSdk 36
+    ndkVersion "28.2.13676358"
+
+    defaultConfig {
+        applicationId "@ZENITH_APPLICATION_ID@"
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName "1.0.0"
+
+        ndk {
+            abiFilters "arm64-v8a", "x86_64"
+        }
+        externalNativeBuild {
+            cmake {
+                arguments "-DZENITH_PROJECT_DIR=" + gameDir.absolutePath, "-DANDROID_STL=c++_static"
+                if (compiler.isPresent()) {
+                    arguments "-DZENITH_COMPILER=" + compiler.get()
+                }
+                if (sdk.isPresent()) {
+                    arguments "-DZENITH_SDK_ROOT=" + sdk.get()
+                }
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file("src/main/cpp/CMakeLists.txt")
+            version "3.22.1"
+            buildStagingDirectory new File(androidOutput, "cxx")
+        }
+    }
+
+    sourceSets {
+        main.assets.srcDir new File(gameDir, "assets")
+    }
+}

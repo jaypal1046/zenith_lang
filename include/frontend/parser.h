@@ -3,13 +3,24 @@
 
 #include <vector>
 #include <memory>
+#include <filesystem>
+#include <stdexcept>
 #include "lexer.h"
 #include "../ast/ast.h"
+
+struct ParseError : std::runtime_error {
+    int line;
+    int column;
+
+    ParseError(const std::string& message, int line, int column)
+        : std::runtime_error(message), line(line), column(column) {}
+};
 
 class Parser {
 private:
     std::vector<Token> tokens;
     size_t pos = 0;
+    bool recover_errors;
 
     const Token& current() const;
     const Token& prev() const;
@@ -18,6 +29,8 @@ private:
     bool match(TokenType type);
     bool match(TokenType type, std::string_view value);
     void expect(TokenType type, const std::string& error_msg);
+    [[noreturn]] void fail(const std::string& message, int line, int column) const;
+    [[noreturn]] void fail(const std::string& message) const;
 
     // Parsing methods
     std::unique_ptr<TypeNode> parseType();
@@ -52,8 +65,10 @@ private:
     }
 
 public:
-    explicit Parser(std::vector<Token> t);
+    explicit Parser(std::vector<Token> t, bool recover_errors = false);
     std::unique_ptr<ProgramNode> parseProgram();
 };
+
+void resolveProjectImports(ProgramNode& program, const std::filesystem::path& source);
 
 #endif // PARSER_H

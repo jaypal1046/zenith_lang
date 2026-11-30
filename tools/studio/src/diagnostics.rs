@@ -39,10 +39,12 @@ pub fn parse_diagnostic_line(line: &str, root: &Path, default_entry: &Path) -> O
 
     // 2. Rust / GCC / Clang "file:line:col: error:" or "file:line:"
     // Handle Windows drive prefix like C:\path\file.cpp:42:10: error: ...
-    let search_target = payload.strip_prefix("-->").map(str::trim).unwrap_or(payload);
+    let semantic_path = payload.strip_prefix("[Semantic Error] ").map(str::trim);
+    let search_target = semantic_path.or_else(|| payload.strip_prefix("-->").map(str::trim)).unwrap_or(payload);
     if let Some((path_str, line_no, col_no, msg)) = split_path_line_col(search_target) {
         let lower = msg.to_ascii_lowercase();
-        let is_diag = payload.starts_with("-->")
+        let is_diag = semantic_path.is_some()
+            || payload.starts_with("-->")
             || lower.contains("error")
             || lower.contains("warning")
             || lower.contains("note:");

@@ -611,6 +611,9 @@ void CodeGenerator::generateFunction(FunctionNode* node) {
     bool is_main = (node->function_name == "main");
     if (is_main) {
         indent(); output << "zenith::stdlib::AsyncRuntimeScope _zenith_async_runtime;\n";
+        output << "#ifdef ZENITH_WINDOWS_INTEGRATION\n";
+        indent(); output << "zenith::platform::EventScope _zenith_platform_events;\n";
+        output << "#endif\n";
         // Initialize Python FFI bridge if Python foreign functions are used
         if (has_python_ffi) {
             indent(); output << "// --- Python FFI Bridge: Initialize runtime ---\n";
@@ -709,6 +712,7 @@ void CodeGenerator::generateFunction(FunctionNode* node) {
         output << "#ifdef ZENITH_GC_STATS\n";
         indent(); output << "std::cout << zenith::mem::gcStatsString() << std::endl;\n";
         output << "#endif\n";
+        indent(); output << "    return 0;\n";
     }
 
     indent(); output << "}\n\n";
@@ -791,6 +795,7 @@ std::string CodeGenerator::generate(ProgramNode* program) {
         output << "#define ZENITH_ENABLE_PYTHON_FFI\n";
     }
     output << "#include \"zenith_runtime.h\"\n";
+    output << "#include \"zenith/std/platform.hpp\"\n";
     output << "#include \"zenith/std/concurrency.hpp\"\n\n";
 
     // Emit native target-scoped imports for C++ target

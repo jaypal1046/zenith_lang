@@ -1,6 +1,44 @@
 #include <cmath>
 #include <iostream>
-#include "zenith/game/zenith_scene.h"
+#include "../../engine/include/zenith/game/diagnostics/zenith_character_preview3d.h"
+
+bool previewMovement() {
+    using zenith::CharacterPreview3D;
+    zenith::MeshData mesh;
+    std::string error;
+    if (!zenith::loadObjMesh("examples/assets/sdk/attendant.obj", mesh, error)) {
+        std::cerr << error << '\n';
+        return false;
+    }
+    std::ifstream input("examples/assets/sdk/attendant.zanim");
+    const auto rig = zenith::animation3d::load(input, mesh, error);
+    if (!rig) {
+        std::cerr << error << '\n';
+        return false;
+    }
+    CharacterPreview3D preview(rig);
+    auto advance = [&](int frames, float forward, bool run = false) {
+        while (frames--) preview.update(1.0f / 60, 0, forward, 0, run, false);
+    };
+    auto hasClip = [&](const std::string& name) {
+        const auto* clip = preview.animator().currentClip();
+        return clip && clip->name == name;
+    };
+    if (preview.state() != CharacterPreview3D::Idle || !hasClip("idle")) return false;
+    advance(30, 1);
+    if (preview.state() != CharacterPreview3D::Walk || !hasClip("walk") ||
+        preview.position().z >= -0.8f || std::fabs(preview.yaw()) < 2.5f) return false;
+    advance(32, 1, true);
+    if (preview.state() != CharacterPreview3D::Run || !hasClip("run") || preview.speed() < 5) return false;
+    preview.update(1.0f / 60, 0, 0, 0, false, true);
+    if (preview.state() != CharacterPreview3D::Airborne || !hasClip("airborne")) return false;
+    advance(90, 0);
+    if (preview.state() != CharacterPreview3D::Idle || !hasClip("idle")) return false;
+    preview.cycleClip(CharacterPreview3D::Idle);
+    if (hasClip("idle")) return false;
+    preview.reset();
+    return preview.position().z == 0 && !hasClip("idle") && preview.state() == CharacterPreview3D::Idle;
+}
 
 int main() {
     using namespace zenith::game;
@@ -77,5 +115,10 @@ int main() {
         return 1;
     }
 
+    if (!previewMovement()) {
+        std::cerr << "Character preview locomotion or clip selection failed.\n";
+        return 1;
+    }
+    std::cout << "PASS: character preview walks, runs, turns, jumps, lands, and remaps animation clips\n";
     return 0;
 }

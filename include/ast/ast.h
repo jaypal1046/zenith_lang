@@ -38,7 +38,7 @@ public:
     std::string type_name;
     std::vector<std::unique_ptr<TypeNode>> generics;
     bool is_inferred = false;  // For type inference (let x = ...)
-    bool is_nullable = false;  // For Option<T> types
+    bool is_nullable = false;  // Written as T? in source
     bool is_async = false;     // For async types
     
     TypeNode(std::string name) : type_name(std::move(name)) {}
@@ -86,6 +86,7 @@ class UnaryExprNode : public ExprNode {
 public:
     std::string op;
     std::unique_ptr<ExprNode> expression;
+    std::string type_hint;
     UnaryExprNode(std::string o, std::unique_ptr<ExprNode> expr)
         : op(std::move(o)), expression(std::move(expr)) {}
 };

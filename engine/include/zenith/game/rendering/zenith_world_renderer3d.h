@@ -202,6 +202,19 @@ public:
         glDepthMask(GL_TRUE);glClear(GL_DEPTH_BUFFER_BIT);glDisable(GL_LIGHTING);
         Camera3D::beginCamera3D(camera);
         int drawn=0;
+        const auto textureFor = [&](const std::string& path) -> GLuint {
+            if (path.empty()) return 0;
+            const auto normalized = resource::normalizeAssetPath(path);
+            auto found = textures_.find(normalized);
+            if (found == textures_.end()) {
+                std::string error;
+                auto image = TextureManager::decodeBMPFile(normalized, error);
+                if (!image.width) throw std::runtime_error(error);
+                cacheTexture(normalized, image);
+                found = textures_.find(normalized);
+            }
+            return found->second.id;
+        };
         try {
             configureLighting(world);
             glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
@@ -209,26 +222,24 @@ public:
                 const auto* mesh=world.getMeshRenderer3D(entity);
                 if(!mesh || !mesh->visible) continue;
                 if(!mesh->mesh || mesh->mesh->geometry.vertices.empty())
-                    throw std::runtime_error("Visible 3D mesh has no imported geometry; use a valid OBJ: "+(mesh->mesh ? mesh->mesh->path : mesh->meshHandle.path));
+                    throw std::runtime_error("Visible 3D mesh has no imported geometry; use a valid OBJ or .zmodel: "+(mesh->mesh ? mesh->mesh->path : mesh->meshHandle.path));
                 const auto& geometry = mesh->animator ? mesh->animator->geometry() : mesh->mesh->geometry;
-                GLuint texture=0;
-                if(!mesh->texturePath.empty()) {
-                    const auto texturePath=resource::normalizeAssetPath(mesh->texturePath);
-                    auto found=textures_.find(texturePath);
-                    if(found==textures_.end()) {
-                        std::string error;
-                        auto image=TextureManager::decodeBMPFile(texturePath,error);
-                        if(!image.width) throw std::runtime_error(error);
-                        cacheTexture(texturePath,image);
-                        found=textures_.find(texturePath);
-                    }
-                    texture=found->second.id;
-                    if(!geometry.hasTexcoords) throw std::runtime_error("Textured OBJ is missing UV coordinates: "+mesh->mesh->path);
-                }
+                if (!mesh->texturePath.empty() && !geometry.hasTexcoords)
+                    throw std::runtime_error("Textured mesh is missing UV coordinates: " + mesh->mesh->path);
+                const auto overrideTexture = textureFor(mesh->texturePath);
                 const auto chain=transforms(world,entity);
                 glPushMatrix();
                 apply(chain);
-                Renderer3D::drawMesh(geometry, texture, 0, 0, parseColor(mesh->tint));
+                const Color tint = parseColor(mesh->tint);
+                try {
+                    if (mesh->mesh->rig) {
+                        for (const auto& part : geometry.parts) {
+                            const Color color{part.color[0] * tint.r, part.color[1] * tint.g, part.color[2] * tint.b, tint.a};
+                            Renderer3D::drawMesh(geometry, overrideTexture ? overrideTexture : textureFor(part.texturePath),
+                                                 part.first, part.count, color);
+                        }
+                    } else Renderer3D::drawMesh(geometry, overrideTexture, 0, 0, tint);
+                } catch (...) { glPopMatrix(); throw; }
                 glPopMatrix();
                 ++drawn;
             }

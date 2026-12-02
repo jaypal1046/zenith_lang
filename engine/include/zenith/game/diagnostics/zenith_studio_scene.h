@@ -3,6 +3,7 @@
 
 #ifdef _WIN32
 #include "../zenith_world.h"
+#include "zenith_studio_edits.h"
 #include <windows.h>
 #include <chrono>
 #include <cstdlib>
@@ -16,7 +17,6 @@ namespace zenith {
 class StudioSceneSnapshot {
 public:
     StudioSceneSnapshot() {
-        if (!_wgetenv(L"ZENITH_STUDIO_PARENT")) return;
         if (const auto* path = _wgetenv(L"ZENITH_STUDIO_SCENE"); path && *path) {
             destination = path;
             temporary = destination;
@@ -24,7 +24,7 @@ public:
         }
     }
 
-    void publish(const game::World& world, const std::string& name) {
+    void publish(game::World& world, const std::string& name, const StudioSceneEdits& edits) {
         if (destination.empty()) return;
         const auto now = std::chrono::steady_clock::now();
         if (now < nextUpdate) return;
@@ -33,8 +33,11 @@ public:
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         if (!out) return;
         out.imbue(std::locale::classic());
-        out << "ZENITH_SCENE_V1\t" << world.entityCount() << '\t';
+        out << "ZENITH_SCENE_V2\t" << world.entityCount() << '\t'
+            << edits.pendingCount() << '\t' << edits.reply() << '\t';
         writeText(out, name);
+        out << '\t';
+        writeText(out, edits.status());
         out << '\n';
 
         for (const auto entity : world.aliveEntities(1024)) {
@@ -76,7 +79,16 @@ public:
             } else {
                 out << "\t\t";
             }
+            out << '\t' << edits.editable(world, entity) << '\t';
+            if (const auto* light = world.getPointLight3D(entity)) out << light->intensity;
+            else if (const auto* light = world.getDirectionalLight3D(entity)) out << light->intensity;
+            out << '\t';
+            if (mesh && mesh->mesh && mesh->visible) writeBounds(out, mesh->mesh);
             out << '\n';
+        }
+        for (auto entry = bounds.begin(); entry != bounds.end();) {
+            if (entry->second.asset.expired()) entry = bounds.erase(entry);
+            else ++entry;
         }
         out.close();
         if (out) MoveFileExW(temporary.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING);
@@ -86,6 +98,29 @@ private:
     std::filesystem::path destination;
     std::filesystem::path temporary;
     std::chrono::steady_clock::time_point nextUpdate;
+    struct Bounds {
+        std::weak_ptr<resource::MeshAsset> asset;
+        int version = -1;
+        physics::Vec3 low, high;
+    };
+    std::unordered_map<const resource::MeshAsset*, Bounds> bounds;
+
+    void writeBounds(std::ostream& out, const std::shared_ptr<resource::MeshAsset>& asset) {
+        const auto& vertices = asset->geometry.vertices;
+        if (vertices.empty()) return;
+        auto& entry = bounds[asset.get()];
+        if (entry.asset.expired() || entry.version != asset->version) {
+            entry = {asset, asset->version, {vertices[0].x, vertices[0].y, vertices[0].z},
+                     {vertices[0].x, vertices[0].y, vertices[0].z}};
+            for (const auto& vertex : vertices) {
+                entry.low = {std::min(entry.low.x, vertex.x), std::min(entry.low.y, vertex.y), std::min(entry.low.z, vertex.z)};
+                entry.high = {std::max(entry.high.x, vertex.x), std::max(entry.high.y, vertex.y), std::max(entry.high.z, vertex.z)};
+            }
+        }
+        writeVector(out, entry.low);
+        out << ' ';
+        writeVector(out, entry.high);
+    }
 
     static void writeId(std::ostream& out, game::EntityId id) {
         out << id.index << ':' << id.generation;

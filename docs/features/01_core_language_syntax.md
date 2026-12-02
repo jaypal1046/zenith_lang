@@ -45,7 +45,7 @@ class Player() implements Entity {
     Float speed = 5.0;
     String name = "Nova";
 
-    Void takeDamage(amount: Int) {
+    Void takeDamage(Int amount) {
         hp = hp - amount;
         if (hp < 0) {
             hp = 0;

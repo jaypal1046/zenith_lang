@@ -666,6 +666,7 @@ public:
     virtual void shutdown() {}
     virtual void onFocusChanged(bool focused) {}
 #ifdef _WIN32
+    virtual void pollStudioEdits() {}
     virtual void publishStudioState() {}
 #endif
 };
@@ -939,6 +940,279 @@ inline void drawWorld2D(Canvas& canvas, const game::World& world, bool drawEntit
             }
         }
     }
+}
+
+inline void drawEnvironmentBackground2D(Canvas& canvas, const game::Scene& scene) {
+    if (!canvas.use_opengl) return;
+#if defined(_WIN32) || defined(ZENITH_USE_SDL2) || defined(ZENITH_USE_GLFW) || defined(ZENITH_USE_OPENGL)
+    const World2DViewState view = buildWorld2DViewState(canvas, scene.world);
+    const auto& env = scene.environment;
+    const float wPx = static_cast<float>(std::max(10, canvas.width)) * 8.0f;
+    const float hPx = static_cast<float>(std::max(5, canvas.height)) * 20.0f;
+    auto toPxX = [&](float wx) { return projectWorld2DX(view, wx) * 8.0f; };
+    auto toPxY = [&](float wy) { return projectWorld2DY(view, wy) * 20.0f; };
+    auto toPxW = [&](float ww) { return scaleWorld2DSize(view, ww) * 8.0f; };
+    auto toPxH = [&](float wh) { return scaleWorld2DSize(view, wh) * 20.0f; };
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    const bool hasSkyObjects = !env.trees.empty() || !env.waters.empty() || !env.grassPatches.empty() ||
+                               !env.lights.empty() || env.sun.autoCycle || env.sun.preset != "noon";
+    if (hasSkyObjects) {
+        glBegin(GL_QUADS);
+        glColor4f(env.sun.skyTopColor.r, env.sun.skyTopColor.g, env.sun.skyTopColor.b, 0.92f);
+        glVertex2f(0.0f, 0.0f);
+        glVertex2f(wPx, 0.0f);
+        glColor4f(env.sun.skyHorizonColor.r, env.sun.skyHorizonColor.g, env.sun.skyHorizonColor.b, 0.92f);
+        glVertex2f(wPx, hPx);
+        glVertex2f(0.0f, hPx);
+        glEnd();
+
+        const float progress = env.sun.normalizedDayProgress();
+        const float sunX = wPx * (0.12f + 0.76f * progress);
+        const float arc = std::sin(progress * 3.14159265f);
+        const float sunY = hPx * (0.58f - 0.44f * arc);
+        const float sunR = env.sun.diskRadius * 24.0f;
+
+        for (int ring = 2; ring >= 1; --ring) {
+            const float rr = sunR * (1.0f + static_cast<float>(ring) * 0.85f);
+            const float alpha = 0.16f / static_cast<float>(ring);
+            glColor4f(env.sun.sunColor.r, env.sun.sunColor.g, env.sun.sunColor.b, alpha);
+            glBegin(GL_TRIANGLE_FAN);
+            glVertex2f(sunX, sunY);
+            for (int i = 0; i <= 28; ++i) {
+                const float th = 6.2831853f * static_cast<float>(i) / 28.0f;
+                glVertex2f(sunX + std::cos(th) * rr, sunY + std::sin(th) * rr);
+            }
+            glEnd();
+        }
+        glColor4f(env.sun.sunColor.r, env.sun.sunColor.g, env.sun.sunColor.b, env.sun.sunColor.a);
+        glBegin(GL_TRIANGLE_FAN);
+        glVertex2f(sunX, sunY);
+        for (int i = 0; i <= 28; ++i) {
+            const float th = 6.2831853f * static_cast<float>(i) / 28.0f;
+            glVertex2f(sunX + std::cos(th) * sunR, sunY + std::sin(th) * sunR);
+        }
+        glEnd();
+    }
+
+    const float sunMul = 0.42f + 0.58f * env.sun.ambientLight;
+    for (const auto& tree : env.trees) {
+        const float bx = toPxX(tree.x);
+        const float by = toPxY(tree.y);
+        const float trunkH = toPxH(3.2f * tree.scale);
+        const float trunkW = std::max(4.0f, toPxW(0.42f * tree.scale));
+        const float swayPx = std::sin(tree.swayAngle) * trunkH * 0.48f;
+        const float topX = bx + swayPx;
+        const float topY = by - trunkH;
+
+        glColor4f(tree.trunkColor.r * sunMul, tree.trunkColor.g * sunMul, tree.trunkColor.b * sunMul, 1.0f);
+        glBegin(GL_QUADS);
+        glVertex2f(bx - trunkW * 0.55f, by);
+        glVertex2f(bx + trunkW * 0.55f, by);
+        glVertex2f(topX + trunkW * 0.30f, topY);
+        glVertex2f(topX - trunkW * 0.30f, topY);
+        glEnd();
+
+        auto drawBlob = [&](float cx, float cy, float rx, float ry, const game::env_detail::RgbColor& c) {
+            glColor4f(c.r * sunMul, c.g * sunMul, c.b * sunMul, c.a);
+            glBegin(GL_TRIANGLE_FAN);
+            glVertex2f(cx, cy);
+            for (int i = 0; i <= 20; ++i) {
+                const float th = 6.2831853f * static_cast<float>(i) / 20.0f;
+                glVertex2f(cx + std::cos(th) * rx, cy + std::sin(th) * ry);
+            }
+            glEnd();
+        };
+
+        if (tree.type == "pine" || tree.type == "spruce") {
+            const float cw = toPxW(1.9f * tree.scale);
+            for (int tier = 0; tier < 3; ++tier) {
+                const float frac = static_cast<float>(tier) / 2.0f;
+                const float tierY = topY + trunkH * (0.28f - frac * 0.28f);
+                const float tierX = topX + swayPx * (0.15f * frac);
+                const float tierW = cw * (1.0f - frac * 0.32f);
+                const float tierH = trunkH * 0.48f;
+                glColor4f(tree.canopyColor.r * sunMul, tree.canopyColor.g * sunMul, tree.canopyColor.b * sunMul, 1.0f);
+                glBegin(GL_TRIANGLES);
+                glVertex2f(tierX - tierW, tierY);
+                glVertex2f(tierX + tierW, tierY);
+                glVertex2f(tierX + swayPx * 0.12f, tierY - tierH);
+                glEnd();
+            }
+        } else if (tree.type == "palm") {
+            const float frondLen = toPxW(1.85f * tree.scale);
+            for (int f = 0; f < 5; ++f) {
+                const float ang = -2.5f + static_cast<float>(f) * 1.15f + tree.swayAngle * 0.6f;
+                const float ex = topX + std::cos(ang) * frondLen;
+                const float ey = topY + std::sin(ang) * frondLen * 0.55f + frondLen * 0.25f;
+                glColor4f(tree.canopyColor.r * sunMul, tree.canopyColor.g * sunMul, tree.canopyColor.b * sunMul, 1.0f);
+                glBegin(GL_TRIANGLES);
+                glVertex2f(topX, topY);
+                glVertex2f(ex, ey);
+                glVertex2f((topX + ex) * 0.5f, (topY + ey) * 0.5f - frondLen * 0.22f);
+                glEnd();
+            }
+        } else if (tree.type == "dead" || tree.type == "dry") {
+            glColor4f(tree.trunkColor.r * sunMul, tree.trunkColor.g * sunMul, tree.trunkColor.b * sunMul, 1.0f);
+            glLineWidth(2.5f);
+            glBegin(GL_LINES);
+            glVertex2f(topX, topY + trunkH * 0.2f);
+            glVertex2f(topX - trunkW * 2.4f, topY - trunkH * 0.22f);
+            glVertex2f(topX, topY + trunkH * 0.1f);
+            glVertex2f(topX + trunkW * 2.2f, topY - trunkH * 0.28f);
+            glEnd();
+            glLineWidth(1.0f);
+        } else if (tree.type == "willow") {
+            const float rx = toPxW(1.6f * tree.scale);
+            const float ry = toPxH(1.1f * tree.scale);
+            drawBlob(topX, topY, rx, ry, tree.canopyColor);
+            glColor4f(tree.highlightColor.r * sunMul, tree.highlightColor.g * sunMul, tree.highlightColor.b * sunMul, 0.85f);
+            glBegin(GL_LINES);
+            for (int v = -3; v <= 3; ++v) {
+                const float vx = topX + static_cast<float>(v) * (rx * 0.26f);
+                glVertex2f(vx, topY);
+                glVertex2f(vx + swayPx * 0.45f, topY + trunkH * 0.65f);
+            }
+            glEnd();
+        } else {
+            const float rx = toPxW(1.55f * tree.scale);
+            const float ry = toPxH(1.05f * tree.scale);
+            drawBlob(topX - rx * 0.45f, topY + ry * 0.12f, rx * 0.72f, ry * 0.72f, tree.canopyColor);
+            drawBlob(topX + rx * 0.45f, topY + ry * 0.12f, rx * 0.72f, ry * 0.72f, tree.canopyColor);
+            drawBlob(topX, topY - ry * 0.22f, rx * 0.88f, ry * 0.85f, tree.canopyColor);
+            drawBlob(topX + swayPx * 0.1f, topY - ry * 0.35f, rx * 0.55f, ry * 0.48f, tree.highlightColor);
+        }
+    }
+
+    glDisable(GL_BLEND);
+#endif
+}
+
+inline void drawEnvironmentForeground2D(Canvas& canvas, const game::Scene& scene) {
+    if (!canvas.use_opengl) return;
+#if defined(_WIN32) || defined(ZENITH_USE_SDL2) || defined(ZENITH_USE_GLFW) || defined(ZENITH_USE_OPENGL)
+    const World2DViewState view = buildWorld2DViewState(canvas, scene.world);
+    const auto& env = scene.environment;
+    const float wPx = static_cast<float>(std::max(10, canvas.width)) * 8.0f;
+    const float hPx = static_cast<float>(std::max(5, canvas.height)) * 20.0f;
+    auto toPxX = [&](float wx) { return projectWorld2DX(view, wx) * 8.0f; };
+    auto toPxY = [&](float wy) { return projectWorld2DY(view, wy) * 20.0f; };
+    auto toPxW = [&](float ww) { return scaleWorld2DSize(view, ww) * 8.0f; };
+    auto toPxH = [&](float wh) { return scaleWorld2DSize(view, wh) * 20.0f; };
+
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+    const float sunMul = 0.45f + 0.55f * env.sun.ambientLight;
+
+    for (const auto& water : env.waters) {
+        if (water.springs.size() < 2) continue;
+        const float bottomY = toPxY(water.y + water.height);
+        glBegin(GL_QUAD_STRIP);
+        for (size_t i = 0; i < water.springs.size(); ++i) {
+            const float u = static_cast<float>(i) / static_cast<float>(water.springs.size() - 1);
+            const float sx = toPxX(water.x + u * water.width);
+            const float sy = toPxY(water.y + water.springs[i].height);
+            glColor4f(water.surfaceColor.r * sunMul, water.surfaceColor.g * sunMul, water.surfaceColor.b * sunMul, water.surfaceColor.a);
+            glVertex2f(sx, sy);
+            glColor4f(water.deepColor.r * sunMul, water.deepColor.g * sunMul, water.deepColor.b * sunMul, water.deepColor.a);
+            glVertex2f(sx, bottomY);
+        }
+        glEnd();
+
+        glLineWidth(2.0f);
+        glColor4f(water.foamColor.r * sunMul, water.foamColor.g * sunMul, water.foamColor.b * sunMul, water.foamColor.a);
+        glBegin(GL_LINE_STRIP);
+        for (size_t i = 0; i < water.springs.size(); ++i) {
+            const float u = static_cast<float>(i) / static_cast<float>(water.springs.size() - 1);
+            glVertex2f(toPxX(water.x + u * water.width), toPxY(water.y + water.springs[i].height));
+        }
+        glEnd();
+        glLineWidth(1.0f);
+    }
+
+    const float t = env.wind.time;
+    for (const auto& patch : env.grassPatches) {
+        if (patch.growth <= 0.01f) continue;
+        const float baseY = toPxY(patch.y);
+        const float halfW = std::max(1.5f, toPxW(patch.bladeWidth) * 0.5f);
+        for (const auto& blade : patch.blades) {
+            const float wx = patch.x + blade.offsetX;
+            const float bx = toPxX(wx);
+            const float hWorld = blade.height * patch.growth * (1.0f - blade.trampleFlatten);
+            const float bh = toPxH(hWorld);
+            const float localWind = env.wind.currentX(wx, patch.y);
+            const float wave = std::sin(t * (2.6f + std::abs(localWind) * 0.4f) + wx * 0.85f + blade.phase);
+            const float bend = (localWind * 0.085f + wave * (0.08f + std::abs(localWind) * 0.03f)) / patch.stiffness + blade.trampleBend;
+            const float tipX = bx + bend * bh * 1.15f;
+            const float tipY = baseY - bh;
+
+            const float br = game::env_detail::clamp01((patch.baseColor.r + blade.colorJitter) * sunMul);
+            const float bg = game::env_detail::clamp01((patch.baseColor.g + blade.colorJitter) * sunMul);
+            const float bb = game::env_detail::clamp01((patch.baseColor.b + blade.colorJitter) * sunMul);
+            const float tr = game::env_detail::clamp01((patch.tipColor.r + blade.colorJitter) * sunMul);
+            const float tg = game::env_detail::clamp01((patch.tipColor.g + blade.colorJitter) * sunMul);
+            const float tb = game::env_detail::clamp01((patch.tipColor.b + blade.colorJitter) * sunMul);
+
+            glBegin(GL_TRIANGLES);
+            glColor4f(br, bg, bb, 1.0f);
+            glVertex2f(bx - halfW, baseY);
+            glVertex2f(bx + halfW, baseY);
+            glColor4f(tr, tg, tb, 1.0f);
+            glVertex2f(tipX, tipY);
+            glEnd();
+        }
+    }
+
+    for (const auto& light : env.lights) {
+        const float lx = toPxX(light.x);
+        const float ly = toPxY(light.y);
+        float flicker = 1.0f;
+        if (light.type == "torch" || light.type == "fire") {
+            flicker = 0.86f + 0.14f * std::sin(t * 14.0f + light.phase);
+        } else if (light.type == "firefly") {
+            flicker = 0.45f + 0.55f * (0.5f + 0.5f * std::sin(t * 3.5f + light.phase));
+        }
+        const float radPx = toPxW(light.radius) * flicker;
+        glBegin(GL_TRIANGLE_FAN);
+        glColor4f(light.color.r, light.color.g, light.color.b, 0.42f * light.intensity * flicker);
+        glVertex2f(lx, ly);
+        glColor4f(light.color.r, light.color.g, light.color.b, 0.0f);
+        for (int i = 0; i <= 24; ++i) {
+            const float th = 6.2831853f * static_cast<float>(i) / 24.0f;
+            glVertex2f(lx + std::cos(th) * radPx, ly + std::sin(th) * radPx);
+        }
+        glEnd();
+    }
+
+    if (env.air.hazeColor.a > 0.005f) {
+        glColor4f(env.air.hazeColor.r * sunMul, env.air.hazeColor.g * sunMul, env.air.hazeColor.b * sunMul, env.air.hazeColor.a);
+        glBegin(GL_QUADS);
+        glVertex2f(0.0f, 0.0f);
+        glVertex2f(wPx, 0.0f);
+        glVertex2f(wPx, hPx);
+        glVertex2f(0.0f, hPx);
+        glEnd();
+    }
+    if (!env.air.particles.empty()) {
+        glColor4f(env.air.particleColor.r, env.air.particleColor.g, env.air.particleColor.b, env.air.particleColor.a);
+        glBegin(GL_QUADS);
+        for (const auto& p : env.air.particles) {
+            const float px = toPxX(p.x);
+            const float py = toPxY(p.y);
+            const float ps = std::max(2.0f, toPxW(p.size));
+            glVertex2f(px - ps, py - ps);
+            glVertex2f(px + ps, py - ps);
+            glVertex2f(px + ps, py + ps);
+            glVertex2f(px - ps, py + ps);
+        }
+        glEnd();
+    }
+
+    glDisable(GL_BLEND);
+#endif
 }
 
 inline void drawSceneDebug2D(Canvas& canvas, const game::Scene& scene) {
@@ -1343,6 +1617,9 @@ public:
         scene.attachAsyncTasks(tasks,renderer3D);
         attached=true;
         scene.load();
+#ifdef _WIN32
+        studioEdits.start(scene.world, scene.name);
+#endif
     }
 
     void update(float dt) override {
@@ -1367,9 +1644,15 @@ public:
 
     void draw(Canvas& canvas) override {
         canvas.clear(scene.clearColor);
+        if (scene.autoRenderEnvironment2D && scene.autoRenderWorld2D) {
+            drawEnvironmentBackground2D(canvas, scene);
+        }
         if(scene.autoRenderWorld3D && canvas.use_opengl) renderer3D.draw(scene.world);
         if (scene.autoRenderWorld2D) {
             drawWorld2D(canvas, scene.world, scene.drawEntityNames);
+        }
+        if (scene.autoRenderEnvironment2D && scene.autoRenderWorld2D) {
+            drawEnvironmentForeground2D(canvas, scene);
         }
         scene.render(canvas);
         if (scene.debugOverlayEnabled &&
@@ -1388,12 +1671,14 @@ public:
     void shutdown() override {if(stopped) return;stopped=true;tasks.shutdown();scene.detachAsyncTasks(tasks);try {if(attached) {attached=false;scene.notifyShutdown();}} catch(...) {renderer3D.clear();throw;}renderer3D.clear();}
     void onFocusChanged(bool focused) override {scene.notifyFocusChanged(focused);}
 #ifdef _WIN32
-    void publishStudioState() override { studioScene.publish(scene.world, scene.name); }
+    void pollStudioEdits() override { studioEdits.poll(scene.world); }
+    void publishStudioState() override { studioScene.publish(scene.world, scene.name, studioEdits); }
 #endif
 
 private:
 #ifdef _WIN32
     StudioSceneSnapshot studioScene;
+    StudioSceneEdits studioEdits;
 #endif
 #if defined(_WIN32) && defined(ZENITH_DEV_RIG_INSPECTOR)
     RigInspector3D rigInspector;
@@ -1638,6 +1923,9 @@ inline void runGameLoop(GameType& game) {
             if(window.shouldClose()) break;
             if constexpr(std::is_base_of_v<Game,GameType>) game.tasks.poll();
             if(window.shouldClose()) break;
+            if constexpr(std::is_base_of_v<Game,GameType>) {
+                if (window.isStudioControlled()) game.pollStudioEdits();
+            }
             const bool embedded = window.isStudioViewport();
             float dt=(embedded || (focused && previousFocus)) ? std::clamp(static_cast<float>(window.getDeltaTime()),0.0f,0.1f) : 0.0f;
             const bool lostFocus = previousFocus && !focused;
@@ -1647,7 +1935,7 @@ inline void runGameLoop(GameType& game) {
                 // Studio viewports clear held input on focus loss and accept messages addressed to the child window.
                 if (!embedded || lostFocus) Input::reset();
             }
-            if (embedded && window.consumeStudioStep()) game.update(1.0f / 60.0f);
+            if (window.consumeStudioStep()) game.update(1.0f / 60.0f);
             else if ((focused || embedded) && !window.studioPaused()) game.update(dt);
             if(window.shouldClose()) break;
             if(!window.isMinimized()) {
@@ -1657,7 +1945,7 @@ inline void runGameLoop(GameType& game) {
                 canvas.width=std::max(10,width/8);canvas.height=std::max(5,height/20);
                 game.draw(canvas);canvas.present();
             }
-            if (embedded) game.publishStudioState();
+            if (window.isStudioControlled()) game.publishStudioState();
             std::this_thread::sleep_until(frameStart+std::chrono::milliseconds(focused || embedded ? 16 : 100));
         }
     } catch(...) {auto error=std::current_exception();try {cleanup();} catch(...) {}std::rethrow_exception(error);}

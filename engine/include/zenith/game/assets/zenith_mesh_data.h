@@ -20,7 +20,12 @@ struct MeshVertex {
     float x, y, z, u, v, nx, ny, nz;
 };
 struct MeshData {
-    struct Part { std::string name; size_t first = 0, count = 0; };
+    struct Part {
+        std::string name;
+        size_t first = 0, count = 0;
+        std::string materialName, texturePath;
+        std::array<float, 3> color{1, 1, 1};
+    };
     std::vector<MeshVertex> vertices;
     std::vector<Part> parts;
     bool hasTexcoords = true;

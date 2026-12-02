@@ -50,8 +50,8 @@ Void main() {
     let numbers = [1, 2, 3, 4, 5]; // List<Int>
     
     // Explicit types
-    Int age: 25;
-    String greeting: "Hello!";
+    Int age = 25;
+    String greeting = "Hello!";
     
     println(name + " v" + String(version));
     println("Is awesome? " + String(isAwesome));
@@ -87,6 +87,20 @@ Void main() {
     println("Sum: " + String(add(5, 20)));  // Overrides default
 }
 ```
+
+### Nullable parameters
+
+`Int? score` requires an argument and accepts `null`. Add a default as in
+`Int? score = null` to let callers omit it. Pass `Some(0)` to supply a present zero.
+
+```zenith
+Int resolveScore(Int? score = null) {
+    return score ?? 10;
+}
+```
+
+Use `score!!` when you require a value. It returns the integer when present and
+raises a runtime error when the value is absent. Use `??` when you have a fallback.
 
 ### Classes
 

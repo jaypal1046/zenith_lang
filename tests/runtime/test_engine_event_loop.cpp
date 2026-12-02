@@ -4,6 +4,7 @@
 
 struct EventLoopProbe:zenith::Game {
     HWND hwnd=nullptr;
+    HWND otherWindow=nullptr;
     int stage=0,stops=0,lost=0,gained=0,expectedLost=0,expectedGained=0;
     bool skipFirstUpdate=false;
     std::atomic<bool> finished{false},timedOut{false};
@@ -12,6 +13,10 @@ struct EventLoopProbe:zenith::Game {
     void init() override {
         hwnd=WindowFromDC(wglGetCurrentDC());
         SetWindowTextA(hwnd,"Zenith / Event Loop Check");
+        otherWindow=CreateWindowExA(0, "STATIC", "Zenith / Focus Switch Target",
+            WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 260, 120,
+            nullptr, nullptr, GetModuleHandleA(nullptr), nullptr);
+        assert(otherWindow);
         watchdog=std::thread([this]() {
             const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(45);
             while(!finished && std::chrono::steady_clock::now()<deadline) std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -19,7 +24,16 @@ struct EventLoopProbe:zenith::Game {
         });
     }
     void onFocusChanged(bool focused) override {
-        if(!focused) {++lost;return;}
+        if(!focused) {
+            ++lost;
+            if(stage==4) {
+                assert(GetForegroundWindow()==otherWindow);
+                assert(!zenith::Input::isKeyDown(zenith::KeyCode::W) && zenith::getMouseDeltaX()==0);
+                stage=5;
+                assert(SetForegroundWindow(hwnd));
+            }
+            return;
+        }
         ++gained;
         if(stage==0) {
             PostMessageA(hwnd,WM_KEYDOWN,'W',0);
@@ -48,14 +62,28 @@ struct EventLoopProbe:zenith::Game {
         } else if(stage==3) {
             assert(lost==expectedLost && gained==expectedGained && dt==0);
             assert(!isKeyPressed("w") && !wasKeyPressed("w") && !wasKeyReleased("w"));
-            stage=4;requestGameExit();
+            stage=4;
+            Input::updateKey('W',true);
+            Input::updateMouseDelta(30,-10);
+            ShowWindow(otherWindow,SW_SHOWNOACTIVATE);
+            assert(SetForegroundWindow(otherWindow));
+        } else if(stage==5) {
+            assert(GetForegroundWindow()==hwnd && dt==0);
+            assert(lost==expectedLost+1 && gained==expectedGained+1);
+            assert(!isKeyPressed("w") && getMouseDeltaX()==0 && getMouseDeltaY()==0);
+            stage=6;requestGameExit();
         }
     }
     void draw(zenith::Canvas& canvas) override {
-        assert(stage!=4);
+        assert(stage!=6);
         canvas.clear("navy");canvas.drawText("Focus this window to check native event delivery.",2,2,"white");
     }
-    void shutdown() override {++stops;finished=true;if(watchdog.joinable()) watchdog.join();}
+    void shutdown() override {
+        ++stops;
+        finished=true;
+        if(watchdog.joinable()) watchdog.join();
+        if(otherWindow) DestroyWindow(otherWindow);
+    }
 };
 
 int main(int argc,char** argv) {
@@ -70,7 +98,7 @@ int main(int argc,char** argv) {
                  <<", gained="<<probe.gained<<", lost="<<probe.lost<<"\n";
         return 2;
     }
-    assert(probe.stage==4 && probe.stops==1 && !probe.timedOut);
+    assert(probe.stage==6 && probe.stops==1 && !probe.timedOut);
     assert(activeGameWindow==nullptr && wglGetCurrentContext()==nullptr && !Input::isKeyDown(KeyCode::W));
     }
     struct ExitOnInit:Game {

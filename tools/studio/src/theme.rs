@@ -76,14 +76,12 @@ pub mod ids {
     pub const FILES: usize = 110;
     pub const EDITOR: usize = 111;
     pub const OUTPUT: usize = 112;
-    pub const GAME: usize = 113;
     pub const RIG: usize = 114;
     pub const STATUS: usize = 115;
     pub const SOURCE_LOCATION: usize = 116;
     pub const SHOW_GENERATED: usize = 117;
     pub const SEARCH: usize = 118;
     pub const CODE_VIEW: usize = 119;
-    pub const GAME_VIEW: usize = 120;
     pub const RIG_VIEW: usize = 121;
     pub const SPLIT_VIEW: usize = 122;
     pub const TOGGLE_OUTPUT: usize = 123;
@@ -169,6 +167,15 @@ pub mod ids {
     pub const RUN_DROPDOWN: usize = 215;
     pub const RESTART: usize = 216;
     pub const BUILD_ERROR: usize = 217;
+    pub const TARGET_DESKTOP: usize = 218;
+    pub const TARGET_WEB: usize = 219;
+    pub const SCENE_POSITION: usize = 220;
+    pub const SCENE_LIGHT: usize = 221;
+    pub const SCENE_APPLY: usize = 222;
+    pub const SCENE_REVERT: usize = 223;
+    pub const SCENE_VIEWPORT: usize = 224;
+    pub const BOTTOM_ASSETS: usize = 225;
+    pub const SCENE_VIEWPORT_CAPTION: usize = 226;
 
     pub const CTX_OPEN: usize = 300;
     pub const CTX_NEW_FILE: usize = 301;
@@ -204,7 +211,7 @@ pub fn is_rail_id(id: usize) -> bool {
         id,
         ids::CODE_VIEW
             | ids::EXPLORER_VIEW
-            | ids::GAME_VIEW
+            | ids::SCENE_VIEW
             | ids::RIG_VIEW
             | ids::SPLIT_VIEW
             | ids::TOGGLE_OUTPUT
@@ -217,7 +224,6 @@ pub fn is_rail_id(id: usize) -> bool {
 fn button_icon(id: usize, paused: bool) -> Option<Icon> {
     match id {
         ids::CODE_VIEW => Some(Icon::Code),
-        ids::GAME_VIEW => Some(Icon::Game),
         ids::RIG_VIEW => Some(Icon::Rig),
         ids::SPLIT_VIEW => Some(Icon::Split),
         ids::EXPLORER_VIEW => Some(Icon::FolderOpen),
@@ -749,11 +755,10 @@ pub unsafe fn draw_diagnostic_row(
     SelectObject(item.hDC, prev);
 }
 
-pub unsafe fn paint_viewport_card(
+pub unsafe fn paint_character_preview(
     hwnd: HWND,
     font: HFONT,
     small_font: HFONT,
-    is_rig: bool,
     headline: &str,
     hint: &str,
 ) {
@@ -778,7 +783,7 @@ pub unsafe fn paint_viewport_card(
     let cx = (card.left + card.right) / 2;
     draw_icon(
         dc,
-        if is_rig { Icon::Rig } else { Icon::Game },
+        Icon::Rig,
         cx,
         card.top + 30,
         18,

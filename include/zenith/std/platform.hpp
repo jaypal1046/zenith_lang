@@ -18,7 +18,7 @@ public:
 
 } // namespace zenith::platform
 
-inline void _zenith_builtin_emitPlatformEvent(const char* name, const char* payload) noexcept {
+extern "C" inline void _zenith_builtin_emitPlatformEvent(const char* name, const char* payload) {
 #ifdef ZENITH_WINDOWS_INTEGRATION
     zenith::platform::onEvent(name, payload);
 #else

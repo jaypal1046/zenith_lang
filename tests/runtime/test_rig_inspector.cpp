@@ -80,6 +80,16 @@ int main() {
     assert(model() == beforeRotation);
     assert(animator.clipTime() == 0 && animator.currentClip()->name == "walk");
 
+    click(width - 72, 25);
+    const auto movementIdle = model();
+    Input::updateKey('W', true);
+    for (int i = 0; i < 30; ++i) inspector.update(1.0f / 60.0f);
+    Input::updateKey('W', false);
+    draw();
+    assert(model() != movementIdle && glGetError() == GL_NO_ERROR);
+    click(width - 72, 25);
+    assert(model() == beforeRotation);
+
     activeGameWindow = &window;
     SceneGame host(scene);
     host.init();

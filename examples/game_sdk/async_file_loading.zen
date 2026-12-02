@@ -18,14 +18,14 @@ class AsyncFileSDKScene() implements Scene {
         taskId = readFileAsync("examples/assets/sdk/sample.txt", "onLoaded", "onError", 65536, 5000);
     }
 
-    Void onLoaded(value: String) {
+    Void onLoaded(String value) {
         contents = value;
         reads = reads + 1;
         println("File loaded");
         requestGameExit();
     }
 
-    Void onError(message: String) {
+    Void onError(String message) {
         error = message;
         failures = failures + 1;
         println(message);

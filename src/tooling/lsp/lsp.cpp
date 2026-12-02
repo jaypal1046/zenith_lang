@@ -283,6 +283,9 @@ void findNodeAt(ASTNode* node, int line, int col, ASTNode*& best) {
         findNodeAt(binary->left.get(), line, col, best);
         findNodeAt(binary->right.get(), line, col, best);
     }
+    else if (auto* unary = dynamic_cast<UnaryExprNode*>(node)) {
+        findNodeAt(unary->expression.get(), line, col, best);
+    }
     else if (auto* opt = dynamic_cast<OptionExprNode*>(node)) {
         findNodeAt(opt->value.get(), line, col, best);
     }
@@ -394,7 +397,12 @@ void publishDiagnostics(const std::string& uri, const std::string& content) {
         ast_cache[uri] = std::move(ast);
     } catch (const ParseError& error) {
         ast_cache.erase(uri);
-        report(error.what(), error.line, error.column);
+        if (error.import_line > 0) {
+            report(error.source.u8string() + " at line " + std::to_string(error.line) + ": " + error.what(),
+                   error.import_line, error.import_column);
+        } else {
+            report(error.what(), error.line, error.column);
+        }
     }
 
     sendResponse("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\""
@@ -419,15 +427,15 @@ void handleHover(const std::string& id_str, const std::string& uri, int line_0, 
                 hover_text = "(variable) " + type + " " + ident->name;
             }
             else if (auto* var = dynamic_cast<VarDeclNode*>(best)) {
-                std::string type = (var->type ? var->type->type_name : "Auto");
+                std::string type = var->type ? Formatter::typeText(var->type.get()) : "Auto";
                 hover_text = "(variable) " + type + " " + var->var_name;
             }
             else if (auto* fn = dynamic_cast<FunctionNode*>(best)) {
-                std::string type = (fn->return_type ? fn->return_type->type_name : "Void");
+                std::string type = Formatter::typeText(fn->return_type.get());
                 hover_text = "(function) " + type + " " + fn->function_name + "(";
                 for (size_t i = 0; i < fn->parameters.size(); ++i) {
                     auto* p = fn->parameters[i].get();
-                    if (p->type && !p->type->is_inferred) hover_text += p->type->type_name + " ";
+                    if (p->type && !p->type->is_inferred) hover_text += Formatter::typeText(p->type.get()) + " ";
                     hover_text += p->var_name;
                     if (p->initializer) hover_text += " = ...";
                     if (i < fn->parameters.size() - 1) hover_text += ", ";

@@ -37,6 +37,8 @@ mod run_profile;
 #[cfg(windows)]
 mod scene_panel;
 #[cfg(windows)]
+mod scene_viewport;
+#[cfg(windows)]
 mod session;
 #[cfg(windows)]
 mod settings;

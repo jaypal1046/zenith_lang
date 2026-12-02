@@ -19,6 +19,7 @@ private:
 
 public:
     Formatter() = default;
+    static std::string typeText(const TypeNode* type);
     std::string format(ProgramNode* program);
 };
 

@@ -17,7 +17,7 @@ class TexturedScene3D() implements Scene {
         camera = spawnCamera3D("MainCamera", 0.0, 1.0, 7.0, 55.0, true);
     }
 
-    Void onFrame(dt: Float) {
+    Void onFrame(Float dt) {
         Transform3DView carTransform = transform3D(car);
         carTransform.rotationY = carTransform.rotationY + dt * 0.5;
     }

@@ -47,7 +47,7 @@ Secondary or maintenance-only areas:
 
 ## Quick Start
 
-On Windows, run `.\zenith.exe studio` to open a workspace with a source editor, game viewport, character preview, and build output. See the [Zenith Studio guide](docs/ZENITH_STUDIO.md) for controls and the development plan.
+On Windows, run `.\zenith.exe studio` to open a workspace with a source editor, character preview, scene inspector, and build output. Run desktop games in their own window and web games in Chrome. See the [Zenith Studio guide](docs/ZENITH_STUDIO.md) for controls and the development plan.
 
 After building the compiler, run `npm run docs` from the repository root and open [http://127.0.0.1:8000/](http://127.0.0.1:8000/). This builds and serves the documentation using Python and Node.js. Use `npm run docs:serve` to serve an existing build. The [engine guide](docs/ENGINE_GUIDE.md) covers the native scene workflow in Markdown.
 
@@ -93,6 +93,8 @@ Scenes can call `awaitFuture(future, successName, failureName, timeoutMs)` to co
 Resource cache clearing does not recycle asset handle IDs. A retained handle can reload its original path without aliasing a different asset loaded after the clear. External shared asset references remain alive; clearing the cache is not a request to invalidate objects held by another scene.
 
 After building native SDK checks, run `build\sdk_checks\test_relative_mouse.exe --soak` for a 60-second continuous capture/input check. Keep its window focused; focus loss interrupts the timed portion rather than counting as a pass. Add `--dpi-aware` to test an aware host. The test also checks physical cursor boundaries, repeated recovery and minimize/restore. It is an automated input check, not a gameplay playthrough.
+
+Use `build\sdk_checks\test_relative_mouse.exe --physical` for three manual Alt-Tab cycles with real mouse movement. Hover in the game window and press **P** to capture. Windows focus loss and an interactive window resize release capture and clear held input. Studio Pause also clears input and suppresses gameplay input until Resume.
 
 Async instance methods are rejected until generated workers can retain their owning objects safely. Use standalone async functions with copied inputs, or scene-owned `startAsyncTask` workers with synchronous completion callbacks. Generated standalone async workers are owned by the runtime and drained when `main` returns, including nested launches and exception unwinding. Normal cleanup drains workers before finalizing Python or collecting garbage. Workers that never finish can still delay shutdown; generated `await` remains blocking, and per-call concurrency is not yet bounded.
 

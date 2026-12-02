@@ -1996,6 +1996,11 @@ static std::string nativeCompilerFlagsForProfile(const std::string& profile) {
     return "-O1 -g";
 }
 
+static void printParseError(const std::string& filename, const ParseError& error) {
+    std::cerr << (error.source.empty() ? filename : error.source.u8string())
+              << ':' << error.line << ':' << error.column << ": Parser Error: " << error.what() << '\n';
+}
+
 bool compileProject(const std::string& filename, const std::string& target,
                     const std::string& out_filename_override = "", const std::string& profile = "dev",
                     const std::string& web_head = "") {
@@ -2023,14 +2028,14 @@ bool compileProject(const std::string& filename, const std::string& target,
     std::cout << "   [OK] Generated " << tokens.size() << " tokens.\n";
 
     std::cout << "2. Parsing AST...\n";
-    Parser parser(tokens);
-    auto ast = parser.parseProgram();
-    std::cout << "   [OK] AST Parsed Successfully.\n";
-
+    std::unique_ptr<ProgramNode> ast;
     try {
+        Parser parser(std::move(tokens), true);
+        ast = parser.parseProgram();
+        std::cout << "   [OK] AST Parsed Successfully.\n";
         resolveProjectImports(*ast, std::filesystem::u8path(filename));
     } catch (const ParseError& error) {
-        std::cerr << "Parser Error: " << error.what() << " at line " << error.line << '\n';
+        printParseError(filename, error);
         return false;
     }
 
@@ -2050,6 +2055,7 @@ bool compileProject(const std::string& filename, const std::string& target,
     std::cout << "3. Running Semantic Analysis...\n";
     SemanticAnalyzer analyzer;
     analyzer.setSourcePath(filename);
+    if (target == "wasm") analyzer.setWasmTarget();
     if (!analyzer.analyze(ast.get())) {
         return false;
     }
@@ -2350,20 +2356,33 @@ static int buildNative(const std::filesystem::path& source, const std::filesyste
 }
 
 static int runRigInspector(int argc, char* argv[]) {
+    constexpr const char* usage = "Usage: zenith devtools rig <model.zmodel> [--check]\n"
+                                  "       zenith devtools rig <model.obj> <animation.zanim>\n";
     if (argc == 4 && std::string(argv[3]) == "--help") {
-        std::cout << "Usage: zenith devtools rig <model.obj> <animation.zanim>\n"
-                  << "Inspect the hierarchy, skin weights, and animation clips with Windows OpenGL.\n";
+        std::cout << usage
+                  << "Inspect the hierarchy, skin weights, clips, and character movement with Windows OpenGL.\n";
         return 0;
     }
-    if (argc != 5) {
-        std::cerr << "Usage: zenith devtools rig <model.obj> <animation.zanim>\n";
+    const bool package = argc >= 4 && zenith::character_model::isPackage(argv[3]);
+    if (package ? (argc != 4 && !(argc == 5 && std::string(argv[4]) == "--check")) : argc != 5) {
+        std::cerr << usage;
         return 1;
+    }
+    if (package && argc == 5) {
+        std::string error;
+        const auto rig = zenith::character_model::load(argv[3], error);
+        if (!rig) {
+            std::cerr << error << '\n';
+            return 1;
+        }
+        zenith::character_model::report(std::cout, argv[3], *rig);
+        return 0;
     }
 #ifdef _WIN32
     namespace fs = std::filesystem;
-    const fs::path model = argv[3], rig = argv[4];
-    if (!fs::is_regular_file(model) || !fs::is_regular_file(rig)) {
-        std::cerr << "Error: Supply an existing OBJ mesh and .zanim rig.\n";
+    const fs::path model = argv[3];
+    if (!fs::is_regular_file(model) || (!package && !fs::is_regular_file(argv[4]))) {
+        std::cerr << "Error: Model or rig file is missing: " << model.string() << '\n';
         return 1;
     }
     const auto include = findRunIncludeDirectory(argv[0]);
@@ -2377,7 +2396,11 @@ static int runRigInspector(int argc, char* argv[]) {
     const auto executable = dir / "rig-inspector.exe";
     std::cout << "[Rig] Building the inspector...\n" << std::flush;
     int result = buildNative(source, executable, argv[0], "-O0");
-    if (result == 0) result = runNativeCommand({fs::absolute(executable), fs::absolute(model), fs::absolute(rig)});
+    if (result == 0) {
+        std::vector<fs::path> args{fs::absolute(executable), fs::absolute(model)};
+        if (!package) args.push_back(fs::absolute(argv[4]));
+        result = runNativeCommand(args);
+    }
     std::error_code error;
     fs::remove(executable, error);
     fs::remove(dir, error);
@@ -2390,7 +2413,7 @@ static int runRigInspector(int argc, char* argv[]) {
 
 static bool pathIsWithin(const std::filesystem::path& path, const std::filesystem::path& directory) {
     namespace fs = std::filesystem;
-    const auto relative = fs::canonical(path).lexically_relative(fs::canonical(directory));
+    const auto relative = fs::weakly_canonical(path).lexically_relative(fs::canonical(directory));
     return !relative.empty() && *relative.begin() != "..";
 }
 
@@ -2400,18 +2423,30 @@ static bool usesProjectPlatformFiles(const std::filesystem::path& entry, bool st
                            pathIsWithin(entry, "."));
 }
 
+static bool stageWebDirectory(const std::filesystem::path& source, const std::filesystem::path& output) {
+    namespace fs = std::filesystem;
+    if (!fs::is_directory(source)) return true;
+    if (pathIsWithin(output, source)) {
+        if (fs::is_directory(output) && fs::equivalent(output, source)) return true;
+        std::cerr << "Error: Web output cannot copy " << source.string() << " into itself.\n";
+        return false;
+    }
+    fs::create_directories(output);
+    for (const auto& file : fs::recursive_directory_iterator(source)) {
+        if (!file.is_regular_file()) continue;
+        const auto destination = output / file.path().lexically_relative(source);
+        fs::create_directories(destination.parent_path());
+        fs::copy_file(file.path(), destination, fs::copy_options::overwrite_existing);
+    }
+    return true;
+}
+
 static bool buildWebProject(const std::string& entry, const std::filesystem::path& page,
                             const std::string& profile, bool use_project_files) {
     namespace fs = std::filesystem;
     try {
         const auto output = page.parent_path();
         std::string head;
-        if (use_project_files &&
-            ((fs::is_directory("web/public") && pathIsWithin(output, "web/public")) ||
-             (fs::is_directory("assets") && pathIsWithin(output, "assets")))) {
-            std::cerr << "Error: Web build output must be outside web/public and assets.\n";
-            return false;
-        }
         if (use_project_files && fs::is_regular_file("web/head.html")) {
             std::ifstream file("web/head.html");
             if (!file) {
@@ -2421,12 +2456,8 @@ static bool buildWebProject(const std::string& entry, const std::filesystem::pat
             head.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
         }
         if (!compileProject(entry, "web", page.string(), normalizeBuildProfile(profile), head)) return false;
-        if (use_project_files) {
-            const auto copy_static = fs::copy_options::recursive | fs::copy_options::overwrite_existing;
-            if (fs::is_directory("web/public")) fs::copy("web/public", output / "platform", copy_static);
-            if (fs::is_directory("assets")) fs::copy("assets", output / "assets", copy_static);
-        }
-        return true;
+        return !use_project_files || (stageWebDirectory("web/public", output / "platform") &&
+                                      stageWebDirectory("assets", output / "assets"));
     } catch (const fs::filesystem_error& error) {
         std::cerr << "Error: Could not stage web project files. " << error.what() << '\n';
         return false;
@@ -2554,7 +2585,7 @@ static int runPlatformProject(const std::string& platform, std::filesystem::path
 
         std::cout << "  [2/" << steps << "] Building " << bexe.string() << " ...\n" << std::flush;
         const int build_result = buildNative(bcpp, bexe, argv0,
-            profile.empty() ? "-O2" : nativeCompilerFlagsForProfile(profile), use_project_files);
+            !launch && profile.empty() ? "-O2" : nativeCompilerFlagsForProfile(profile), use_project_files);
         if (build_result != 0) {
             std::cerr << "Error: Native build failed. Check the compiler output and that your C++17 toolchain is on PATH.\n";
             return build_result;
@@ -3337,7 +3368,8 @@ int main(int argc, char* argv[]) {
     if (command == "test") return runTestCommand(argc, argv);
     if (command == "studio") {
         if (argc == 3 && (std::string(argv[2]) == "--help" || std::string(argv[2]) == "-h")) {
-            std::cout << "Usage: zenith studio [project-directory|entry.zen] [--mesh model.obj --rig model.zanim]\n";
+            std::cout << "Usage: zenith studio [project-directory|entry.zen]\n"
+                      << "       --mesh model.zmodel or --mesh model.obj --rig model.zanim\n";
             return 0;
         }
 #ifdef _WIN32
@@ -3373,7 +3405,7 @@ int main(int argc, char* argv[]) {
                   << "  zenith dev                  Rebuild on save and restart the native app\n"
                   << "  zenith test                 Run the headless gameplay harness\n"
                   << "  zenith doctor               Check the SDK headers and native compiler\n"
-                  << "  zenith devtools rig         Preview an OBJ and its .zanim rig\n"
+                  << "  zenith devtools rig         Preview a .zmodel character or an OBJ and .zanim rig\n"
                   << "  zenith format <file.zen>    Print formatted source (use -w to save)\n"
                   << "  zenith serve <file.zen>     Start a live browser preview\n"
                   << "  zenith lsp                  Start the editor language server\n";
@@ -3419,10 +3451,12 @@ int main(int argc, char* argv[]) {
 
         Lexer lexer(code);
         auto tokens = lexer.tokenize();
-        Parser parser(tokens);
-        auto ast = parser.parseProgram();
-        if (!ast) {
-            std::cerr << "Format Error: Could not parse AST.\n";
+        std::unique_ptr<ProgramNode> ast;
+        try {
+            Parser parser(std::move(tokens), true);
+            ast = parser.parseProgram();
+        } catch (const ParseError& error) {
+            printParseError(target_file, error);
             return 1;
         }
 
@@ -4469,7 +4503,7 @@ a{color:#818cf8;text-decoration:none;} a:hover{text-decoration:underline;}
             try {
                 resolveProjectImports(*ast, std::filesystem::u8path(zen_path));
             } catch (const ParseError& error) {
-                std::cerr << "Parser Error: " << error.what() << " at line " << error.line << '\n';
+                printParseError(zen_path, error);
                 return "<html><body><h1>Could not resolve Zenith imports</h1></body></html>";
             }
 

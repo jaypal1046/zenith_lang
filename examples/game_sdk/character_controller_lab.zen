@@ -47,7 +47,7 @@ class CharacterControllerLab() implements Scene {
         camera3D(camera).rotationX = -0.36;
     }
 
-    EntityId box(label: String, x: Float, y: Float, z: Float, width: Float, height: Float, depth: Float, tint: String, solid: Bool) {
+    EntityId box(String label, Float x, Float y, Float z, Float width, Float height, Float depth, String tint, Bool solid) {
         EntityId entity = spawnMesh(label, "examples/assets/sdk/room_box.obj", "", x, y, z);
         Transform3DView pose = transform3D(entity);
         pose.scaleX = width;
@@ -58,7 +58,7 @@ class CharacterControllerLab() implements Scene {
         return entity;
     }
 
-    Void onFrame(dt: Float) {
+    Void onFrame(Float dt) {
         Character3DView drive = character3D(controller);
         drive.moveSpeed = 2.8;
         if (isKeyPressed("Shift")) { drive.moveSpeed = 5.4; }
@@ -68,7 +68,7 @@ class CharacterControllerLab() implements Scene {
         if (wasKeyPressed("Space")) { jumpCharacter3D(controller); }
     }
 
-    Void onPostPhysics(dt: Float) {
+    Void onPostPhysics(Float dt) {
         Character3DView drive = character3D(controller);
         Float vx = drive.vx;
         Float vz = drive.vz;
@@ -91,7 +91,7 @@ class CharacterControllerLab() implements Scene {
         view.z = view.z + offsetZ * 7.0 * dt;
     }
 
-    Void onDraw(canvas: Canvas, alpha: Float) {
+    Void onDraw(Canvas canvas, Float alpha) {
         canvas.drawRect(1.0, 0.5, 54.0, 3.0, "#15202c");
         canvas.drawText("CHARACTER LAB  /  " + motion, 2.0, 0.7, "cyan");
         canvas.drawText("WASD move  |  Shift run  |  Space jump", 2.0, 1.7, "white");

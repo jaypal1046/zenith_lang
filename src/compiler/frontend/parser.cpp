@@ -84,6 +84,7 @@ std::unique_ptr<TypeNode> Parser::parseType() {
     }
     if (match(TokenType::OP, "?")) {
         auto option = locate(std::make_unique<TypeNode>("Option"), start_tok);
+        option->is_nullable = true;
         option->generics.push_back(std::move(node));
         return option;
     }
@@ -356,11 +357,16 @@ std::unique_ptr<ExprNode> Parser::parseExpression() {
         return locate(std::make_unique<AwaitExprNode>(std::move(expr)), await_tok);
     }
     // If it's a unary expression (e.g. !x, -5)
-    if (current().type == TokenType::OP && (current().value == "!" || current().value == "-")) {
+    if (current().type == TokenType::OP &&
+        (current().value == "!" || current().value == "-" || current().value == "!!")) {
         const Token& op_tok = current();
         std::string op(current().value);
         advance(); // consume "!" or "-"
         auto expr = parseExpression();
+        if (op == "!!") {
+            expr = locate(std::make_unique<UnaryExprNode>("!", std::move(expr)), op_tok);
+            op = "!";
+        }
         return locate(std::make_unique<UnaryExprNode>(op, std::move(expr)), op_tok);
     }
     std::unique_ptr<ExprNode> left_node;
@@ -452,8 +458,13 @@ std::unique_ptr<ExprNode> Parser::parseExpression() {
         }
     }
 
-    // Parse Dot Notation (OOP)
-    while (current().type == TokenType::PUNCT && current().value == ".") {
+    // Member access and assertions bind before binary operators.
+    while ((current().type == TokenType::PUNCT && current().value == ".") ||
+           (current().type == TokenType::OP && current().value == "!!")) {
+        if (match(TokenType::OP, "!!")) {
+            left_node = locate(std::make_unique<UnaryExprNode>("!!", std::move(left_node)), prev());
+            continue;
+        }
         const Token& dot_tok = current();
         advance(); // consume '.'
         std::string prop_name(current().value);
@@ -1284,8 +1295,10 @@ void expandImports(ProgramNode& program, const std::filesystem::path& source,
 
         std::ifstream file(path);
         if (!file) {
-            throw ParseError("Could not open imported file: " + path.u8string(),
+            ParseError error("Could not open imported file: " + path.u8string(),
                              import->line, import->column);
+            error.source = source;
+            throw error;
         }
         const std::string contents((std::istreambuf_iterator<char>(file)), {});
 
@@ -1296,9 +1309,11 @@ void expandImports(ProgramNode& program, const std::filesystem::path& source,
             for (auto& declaration : imported->statements) declaration->imported_from = path.u8string();
             expandImports(*imported, path, loaded);
             for (auto& declaration : imported->statements) statements.push_back(std::move(declaration));
-        } catch (const ParseError& error) {
-            throw ParseError(path.u8string() + " at line " + std::to_string(error.line) + ": " + error.what(),
-                             import->line, import->column);
+        } catch (ParseError& error) {
+            if (error.source.empty()) error.source = path;
+            error.import_line = import->line;
+            error.import_column = import->column;
+            throw;
         }
     }
     program.statements = std::move(statements);

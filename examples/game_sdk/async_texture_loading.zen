@@ -21,12 +21,12 @@ class AsyncTextureSDKScene() implements Scene {
         Int id = loadMeshAsync("examples/assets/city_car/car.obj", "onMesh", "onError", 1048576, 5000);
     }
 
-    Void onMesh(path: String) {
+    Void onMesh(String path) {
         mesh = spawnMesh("SDKMesh", path, "", 0.0, 0.0, 0.0);
         Int id = preloadTexture3DAsync("examples/assets/city_car/car.bmp", "onLoaded", "onError", 1048576, 5000);
     }
 
-    Void onLoaded(path: String) {
+    Void onLoaded(String path) {
         texturePath = path;
         Mesh3DView surface = mesh3D(mesh);
         surface.texturePath = path;
@@ -37,7 +37,7 @@ class AsyncTextureSDKScene() implements Scene {
         requestGameExit();
     }
 
-    Void onError(message: String) {
+    Void onError(String message) {
         error = message;
         failures = failures + 1;
         println(message);

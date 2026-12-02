@@ -9,7 +9,7 @@ pub struct Diagnostic {
 }
 
 /// Parses compiler/build output lines into structured diagnostics.
-/// Supports Zenith (`Parser Error: ... at line N`), C++ (`path:line:col: error: ...`),
+/// Supports Zenith and C++ (`path:line:col: error: ...`), legacy Zenith errors,
 /// and Rust-style (`--> path:line:col`) diagnostic lines.
 pub fn parse_diagnostic_line(line: &str, root: &Path, default_entry: &Path) -> Option<Diagnostic> {
     let trimmed = line.trim();
@@ -20,7 +20,7 @@ pub fn parse_diagnostic_line(line: &str, root: &Path, default_entry: &Path) -> O
         .unwrap_or(trimmed);
 
     // 1. Zenith frontend format: "Parser Error: ... at line 12" or "... at line 12, column 4"
-    if payload.contains("Error:") || payload.contains("error:") {
+    if payload.starts_with("Parser Error:") {
         if let Some(idx) = payload.rfind(" at line ") {
             let after = &payload[idx + 9..];
             let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
@@ -56,7 +56,11 @@ pub fn parse_diagnostic_line(line: &str, root: &Path, default_entry: &Path) -> O
                 root.join(candidate)
             };
             return Some(Diagnostic {
-                file: resolved.exists().then_some(resolved).or_else(|| Some(default_entry.to_path_buf())),
+                file: Some(if msg.starts_with("Parser Error:") || resolved.exists() {
+                    resolved
+                } else {
+                    default_entry.to_path_buf()
+                }),
                 line: line_no,
                 col: col_no,
                 message: payload.to_string(),
@@ -77,7 +81,7 @@ fn split_path_line_col(text: &str) -> Option<(&str, usize, Option<usize>, &str)>
     let rel_colon1 = text[start..].find(':')?;
     let colon1 = start + rel_colon1;
     let file_part = text[..colon1].trim();
-    if file_part.is_empty() || file_part.contains(' ') && !file_part.contains('\\') && !file_part.contains('/') {
+    if file_part.is_empty() {
         return None;
     }
     let rest1 = &text[colon1 + 1..];
@@ -130,5 +134,21 @@ mod tests {
         .unwrap();
         assert_eq!(diag.line, 42);
         assert_eq!(diag.col, Some(9));
+    }
+
+    #[test]
+    fn parses_zenith_error_in_import_with_spaces() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let entry = root.join("main.zen");
+        let imported = root.join("imported scene.zen");
+        let diagnostic = format!(
+            "{}:3:14: Parser Error: Unexpected token",
+            imported.display()
+        );
+        // Keep the reported path even if the source is removed before the line is processed.
+        let parsed = parse_diagnostic_line(&diagnostic, root, &entry).unwrap();
+        assert_eq!(parsed.file, Some(imported));
+        assert_eq!(parsed.line, 3);
+        assert_eq!(parsed.col, Some(14));
     }
 }

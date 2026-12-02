@@ -40,7 +40,7 @@ class GameLevel() implements Scene {
         clearColor = "dark_slate";
     }
 
-    Void onUpdate(dt: Float) {
+    Void onUpdate(Float dt) {
         // Gameplay loop updates
     }
 }

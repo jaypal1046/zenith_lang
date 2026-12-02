@@ -3,7 +3,7 @@ import std.io;
 @library("builtin")
 foreign "C" { Void requestGameExit(); }
 
-async String prepare(value: String) {
+async String prepare(String value) {
     return value + " complete";
 }
 
@@ -19,13 +19,13 @@ class FutureSDKScene() implements Scene {
         autoRenderWorld2D = false;
         taskId = awaitFuture(prepare("SDK future"), "onResult", "onError", -1);
     }
-    Void onResult(value: String) {
+    Void onResult(String value) {
         result = value;
         successes = successes + 1;
         println(value);
         requestGameExit();
     }
-    Void onError(message: String) {
+    Void onError(String message) {
         error = message;
         failures = failures + 1;
         requestGameExit();

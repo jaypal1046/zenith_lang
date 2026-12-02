@@ -44,6 +44,8 @@ Int bonus = addPoints(5, 20);</code></pre>
 Int first = resolveScore(Some(0));
 Int second = resolveScore();</code></pre>
 <p><code>first</code> is 0 and <code>second</code> is 10. The default makes <code>score</code> optional at the call site. The question mark allows <code>null</code> as a value.</p>
+<p><code>Int? score</code> by itself still requires an argument. Pass <code>Some(0)</code> or <code>null</code> explicitly. A parameter declared as <code>Int score</code> requires an integer.</p>
+<p>Use <code>score == null</code> or <code>score != null</code> to check for absence. Write <code>score!!</code> when the value must be present. It returns the underlying <code>Int</code> and raises a runtime error if the value is absent. Use <code>score ?? 10</code> when absence is expected.</p>
 
 <h2 id="boolean-conditions">Use Boolean conditions</h2>
 <p>Zenith requires a <code>Bool</code> condition in <code>if</code>. Lua treats zero as truthy, so translate a numeric condition according to the rule you intend. If a gate requires at least one token, test whether the count is positive. <a href="https://www.lua.org/manual/5.1/manual.html#2.5.3">Lua logical operators</a></p>

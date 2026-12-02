@@ -285,6 +285,9 @@ private:
     HDC m_hdc = nullptr;
     HGLRC m_hglrc = nullptr;
     bool m_mouseCaptured = false;
+    bool m_sizing = false;
+    bool m_frameTimeInterrupted = false;
+    bool m_studioControlled = false;
     bool m_studioPaused = false;
     bool m_studioStep = false;
     RECT m_mouseClip{};
@@ -312,8 +315,13 @@ private:
 
     void interruptInput() {
         m_focusLost = true;
+        m_frameTimeInterrupted = true;
         captureMouse(false);
         Input::reset();
+    }
+
+    bool acceptsInput() const {
+        return !m_sizing && !m_studioPaused;
     }
 
     bool ownsMouseClip() const {
@@ -373,9 +381,18 @@ public:
                     if(window) {window->m_shouldClose=true;window->captureMouse(false);}
                     return 0;
                 case WM_KILLFOCUS:
+                case WM_CANCELMODE:
+                    if (window) window->interruptInput();
+                    break;
+                case WM_ACTIVATE:
+                    if (window && LOWORD(wParam) == WA_INACTIVE) window->interruptInput();
+                    break;
                 case WM_ENTERSIZEMOVE:
                 case WM_EXITSIZEMOVE:
-                    if (window) window->interruptInput();
+                    if (window) {
+                        window->m_sizing = msg == WM_ENTERSIZEMOVE;
+                        window->interruptInput();
+                    }
                     break;
                 case WM_SIZE:
                     if(wParam==SIZE_MINIMIZED) {
@@ -393,7 +410,7 @@ public:
                     if(window && window->m_mouseCaptured && LOWORD(lParam)==HTCLIENT) {SetCursor(nullptr);return TRUE;}
                     break;
                 case WM_INPUT: {
-                    if(window && window->m_mouseCaptured) {
+                    if(window && window->m_mouseCaptured && window->acceptsInput() && window->hasFocus()) {
                         RAWINPUT raw{};UINT bytes=sizeof(raw);
                         UINT result=GetRawInputData(reinterpret_cast<HRAWINPUT>(lParam),RID_INPUT,&raw,&bytes,sizeof(RAWINPUTHEADER));
                         if(result!=static_cast<UINT>(-1) && result>=sizeof(RAWINPUTHEADER)+sizeof(RAWMOUSE) && raw.header.dwType==RIM_TYPEMOUSE && !(raw.data.mouse.usFlags&MOUSE_MOVE_ABSOLUTE))
@@ -405,48 +422,50 @@ public:
                 case WM_SYSKEYDOWN:
                     if(msg==WM_SYSKEYDOWN && wParam==VK_F4) return DefWindowProcA(hwnd,msg,wParam,lParam);
                     // A held key must not reappear through auto-repeat after a focus reset.
-                    if(!(lParam & (1LL<<30))) Input::updateKey(static_cast<int>(wParam), true);
+                    if(window && window->acceptsInput() && !(lParam & (1LL<<30)))
+                        Input::updateKey(static_cast<int>(wParam), true);
+                    if (msg == WM_SYSKEYDOWN) return DefWindowProcA(hwnd, msg, wParam, lParam);
                     break;
                 case WM_KEYUP:
                 case WM_SYSKEYUP:
-                    Input::updateKey(static_cast<int>(wParam), false);
+                    if(window && window->acceptsInput()) Input::updateKey(static_cast<int>(wParam), false);
+                    if (msg == WM_SYSKEYUP) return DefWindowProcA(hwnd, msg, wParam, lParam);
                     break;
                 case WM_MOUSEMOVE:
-                    Input::updateMousePosition(static_cast<float>(static_cast<short>(LOWORD(lParam))),static_cast<float>(static_cast<short>(HIWORD(lParam))));
+                    if (window && window->acceptsInput())
+                        Input::updateMousePosition(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
                     break;
                 case WM_MOUSEWHEEL:
-                    Input::updateMouseWheel(static_cast<short>(HIWORD(wParam)) / 120.0f);
+                    if (window && window->acceptsInput()) Input::updateMouseWheel(static_cast<short>(HIWORD(wParam)) / 120.0f);
                     break;
                 case WM_LBUTTONDOWN:
-                    if (window) window->focusStudioViewport();
-                    Input::updateMousePosition(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
-                    Input::updateMouseButton(0, true);
+                case WM_RBUTTONDOWN:
+                case WM_MBUTTONDOWN:
+                    if (window) {
+                        if (msg != WM_MBUTTONDOWN) window->focusStudioViewport();
+                        if (window->acceptsInput()) {
+                            Input::updateMousePosition(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
+                            Input::updateMouseButton(msg == WM_LBUTTONDOWN ? 0 : msg == WM_RBUTTONDOWN ? 1 : 2, true);
+                        }
+                    }
                     break;
                 case WM_LBUTTONUP:
-                    Input::updateMouseButton(0, false);
-                    break;
-                case WM_RBUTTONDOWN:
-                    if (window) window->focusStudioViewport();
-                    Input::updateMousePosition(static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)));
-                    Input::updateMouseButton(1, true);
-                    break;
                 case WM_RBUTTONUP:
-                    Input::updateMouseButton(1, false);
+                case WM_MBUTTONUP:
+                    if (window && window->acceptsInput())
+                        Input::updateMouseButton(msg == WM_LBUTTONUP ? 0 : msg == WM_RBUTTONUP ? 1 : 2, false);
                     break;
-                case WM_MBUTTONDOWN: Input::updateMouseButton(2,true);break;
-                case WM_MBUTTONUP: Input::updateMouseButton(2,false);break;
                 case WM_APP + 1:
-                    if (window && window->m_studioParent) {
+                    if (window && window->m_studioControlled && window->m_studioPaused != (wParam != 0)) {
                         window->m_studioPaused = wParam != 0;
                         window->m_studioStep = false;
-                        if (window->m_studioPaused) {
-                            window->captureMouse(false);
-                            Input::reset();
-                        }
+                        window->m_frameTimeInterrupted = true;
+                        window->captureMouse(false);
+                        Input::reset();
                     }
                     return 0;
                 case WM_APP + 2:
-                    if (window && window->m_studioParent && window->m_studioPaused) window->m_studioStep = true;
+                    if (window && window->m_studioControlled && window->m_studioPaused) window->m_studioStep = true;
                     return 0;
                 case WM_DESTROY:
                     if(window) {window->m_shouldClose=true;window->captureMouse(false);}
@@ -463,12 +482,16 @@ public:
 
         RECT rect = {0, 0, m_config.width, m_config.height};
         m_studioParent = nullptr;
+        const auto* studioScene = std::getenv("ZENITH_STUDIO_SCENE");
+        m_studioControlled = studioScene && *studioScene;
         m_studioPaused = m_studioStep = false;
+        m_sizing = m_frameTimeInterrupted = false;
         if (const char* parent = std::getenv("ZENITH_STUDIO_PARENT")) {
             char* end = nullptr;
             const auto address = std::strtoull(parent, &end, 10);
             m_studioParent = reinterpret_cast<HWND>(static_cast<std::uintptr_t>(address));
             if (*end || !m_studioParent || !GetClientRect(m_studioParent, &rect)) return false;
+            m_studioControlled = true;
         } else {
             AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
         }
@@ -555,6 +578,12 @@ public:
 #endif
         auto now = std::chrono::steady_clock::now();
         m_deltaTime = std::chrono::duration<double>(now - m_lastFrameTime).count();
+#ifdef _WIN32
+        if (m_frameTimeInterrupted) {
+            m_deltaTime = 0.0;
+            m_frameTimeInterrupted = false;
+        }
+#endif
         m_lastFrameTime = now;
     }
 
@@ -592,7 +621,7 @@ public:
         }
         if(capture) {
             if(!m_hwnd) {SetLastError(ERROR_INVALID_WINDOW_HANDLE);return false;}
-            if(!hasFocus()) {SetLastError(ERROR_NOT_READY);return false;}
+            if(!hasFocus() || !acceptsInput()) {SetLastError(ERROR_NOT_READY);return false;}
             if (!confineMouse()) return false;
             RAWINPUTDEVICE device{0x01,0x02,0,m_hwnd};
             if(!RegisterRawInputDevices(&device,1,sizeof(device))) {
@@ -683,6 +712,7 @@ public:
         return m_hwnd;
     }
     bool isStudioViewport() const { return m_studioParent != nullptr; }
+    bool isStudioControlled() const { return m_studioControlled; }
     bool studioPaused() const { return m_studioPaused; }
     bool consumeStudioStep() { const bool step = m_studioStep; m_studioStep = false; return step; }
 #endif

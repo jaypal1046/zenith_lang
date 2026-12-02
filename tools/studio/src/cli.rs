@@ -6,7 +6,7 @@ pub struct Options {
     pub root: PathBuf,
     pub entry: PathBuf,
     pub compiler: PathBuf,
-    pub assets: Option<(PathBuf, PathBuf)>,
+    pub assets: Option<(PathBuf, Option<PathBuf>)>,
     pub initial_file: Option<PathBuf>,
 }
 
@@ -55,15 +55,17 @@ impl Options {
         let initial_file = location.is_file().then_some(location);
         let assets = match (mesh, rig) {
             (Some(mesh), Some(rig)) if mesh.is_file() && rig.is_file() => {
-                Some((std::path::absolute(mesh)?, std::path::absolute(rig)?))
+                Some((std::path::absolute(mesh)?, Some(std::path::absolute(rig)?)))
             }
+            (Some(mesh), None) if mesh.is_file() && mesh.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zmodel")) =>
+                Some((std::path::absolute(mesh)?, None)),
             (Some(_), Some(_)) => return Err("The supplied model and rig must exist".into()),
             (None, None) if entry == demo => Some((
                 sdk.join("examples/assets/sdk/attendant.obj"),
-                sdk.join("examples/assets/sdk/attendant.zanim"),
+                Some(sdk.join("examples/assets/sdk/attendant.zanim")),
             )),
             (None, None) => None,
-            _ => return Err("Supply --mesh and --rig together".into()),
+            _ => return Err("Supply --mesh <model.zmodel> or --mesh <model.obj> --rig <animation.zanim>".into()),
         };
         if !compiler.is_file() {
             return Err("Build zenith.exe with build.bat first".into());

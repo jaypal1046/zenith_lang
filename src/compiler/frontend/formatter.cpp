@@ -8,19 +8,20 @@ void Formatter::indent() {
 }
 
 void Formatter::formatType(TypeNode* type) {
-    if (!type) {
-        output << "Void";
-        return;
+    output << typeText(type);
+}
+
+std::string Formatter::typeText(const TypeNode* type) {
+    if (!type) return "Void";
+    if (type->is_nullable) return typeText(type->generics.front().get()) + "?";
+    if (type->generics.empty()) return type->type_name;
+
+    std::string text = type->type_name + "<";
+    for (size_t i = 0; i < type->generics.size(); ++i) {
+        if (i != 0) text += ", ";
+        text += typeText(type->generics[i].get());
     }
-    output << type->type_name;
-    if (!type->generics.empty()) {
-        output << "<";
-        for (size_t i = 0; i < type->generics.size(); ++i) {
-            formatType(type->generics[i].get());
-            if (i < type->generics.size() - 1) output << ", ";
-        }
-        output << ">";
-    }
+    return text + ">";
 }
 
 void Formatter::formatParameters(const std::vector<std::unique_ptr<VarDeclNode>>& parameters) {
@@ -75,6 +76,22 @@ void Formatter::formatExpression(ExprNode* expr) {
             output << "Err(";
             formatExpression(res->value.get());
             output << ")";
+        }
+    }
+    else if (auto* unary = dynamic_cast<UnaryExprNode*>(expr)) {
+        if (unary->op == "!!") {
+            const auto* operand = unary->expression.get();
+            const auto* nested_unary = dynamic_cast<const UnaryExprNode*>(operand);
+            const bool grouped = dynamic_cast<const BinaryExprNode*>(operand) ||
+                                 dynamic_cast<const AwaitExprNode*>(operand) ||
+                                 (nested_unary && nested_unary->op != "!!");
+            if (grouped) output << "(";
+            formatExpression(unary->expression.get());
+            if (grouped) output << ")";
+            output << "!!";
+        } else {
+            output << unary->op;
+            formatExpression(unary->expression.get());
         }
     }
     else if (auto* binary = dynamic_cast<BinaryExprNode*>(expr)) {

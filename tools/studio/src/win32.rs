@@ -5,6 +5,9 @@ use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::System::Registry::{
+    RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
+};
 use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, EM_SETSEL, ODS_SELECTED};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
@@ -177,18 +180,25 @@ pub fn reveal_in_explorer(path: &Path) {
     let _ = cmd.arg(arg).spawn();
 }
 
-pub fn open_in_default_app(owner: HWND, path: &Path) -> crate::cli::Result<()> {
-    #[link(name = "shell32")]
-    extern "system" {
-        fn ShellExecuteW(owner: HWND, operation: *const u16, file: *const u16,
-            arguments: *const u16, directory: *const u16, show: i32) -> isize;
-    }
-    let operation = wide("open");
-    let file = wide(path);
-    let result = unsafe { ShellExecuteW(owner, operation.as_ptr(), file.as_ptr(), null(), null(), SW_SHOWNORMAL) };
-    if result <= 32 {
-        return Err(format!("Windows could not open {} (shell error {result}).", path.display()).into());
-    }
+pub fn open_in_chrome(path: &Path) -> crate::cli::Result<()> {
+    let key = wide(r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe");
+    let chrome = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|hive| {
+        let mut buffer = [0u16; 1024];
+        let mut bytes = size_of_val(&buffer) as u32;
+        let result = unsafe {
+            RegGetValueW(hive, key.as_ptr(), null(), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ,
+                null_mut(), buffer.as_mut_ptr().cast(), &mut bytes)
+        };
+        if result != 0 {
+            return None;
+        }
+        let end = buffer.iter().position(|&unit| unit == 0)?;
+        let executable = std::path::PathBuf::from(OsString::from_wide(&buffer[..end]));
+        (executable.is_absolute() && executable.is_file()).then_some(executable)
+    }).ok_or("Google Chrome is required for the Web target. Install Chrome and run again.")?;
+
+    std::process::Command::new(chrome).arg(path).spawn()
+        .map_err(|error| format!("Could not open {} in Google Chrome: {error}", path.display()))?;
     Ok(())
 }
 
@@ -224,6 +234,32 @@ pub fn send_view(parent: HWND, message: u32, value: usize) -> bool {
             null(),
         );
         !child.is_null() && PostMessageW(child, message, value, 0) != 0
+    }
+}
+
+pub fn send_game_window(pid: u32, message: u32, value: usize) -> bool {
+    struct Search {
+        pid: u32,
+        window: HWND,
+    }
+    unsafe extern "system" fn find_game(hwnd: HWND, context: LPARAM) -> i32 {
+        let search = &mut *(context as *mut Search);
+        let mut pid = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == search.pid {
+            let mut class = [0u16; 32];
+            let len = GetClassNameW(hwnd, class.as_mut_ptr(), class.len() as i32);
+            if class[..len as usize].iter().copied().eq("ZenithWindowClass".encode_utf16()) {
+                search.window = hwnd;
+                return 0;
+            }
+        }
+        1
+    }
+    let mut search = Search { pid, window: null_mut() };
+    unsafe {
+        EnumWindows(Some(find_game), (&mut search as *mut Search) as LPARAM);
+        !search.window.is_null() && PostMessageW(search.window, message, value, 0) != 0
     }
 }
 

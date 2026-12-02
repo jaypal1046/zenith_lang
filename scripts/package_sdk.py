@@ -17,6 +17,7 @@ LIBS = ["-lws2_32", "-lwinhttp", "-lopengl32", "-lgdi32", "-luser32", "-lwinmm",
 
 def payload():
     files = {name: (ROOT / name).read_bytes() for name in [*SOURCES, "src/compiler/backend/cpp_identifier.h", "src/ui/win32_window.cpp", "tools/rig_inspector.cpp",
+                                                        "tools/blender/export_character.py",
                                                         "tools/studio/Cargo.toml", "tools/studio/Cargo.lock",
                                                         "tools/studio/src/main.rs", "LICENSE"]}
     files.update({path.relative_to(ROOT).as_posix(): path.read_bytes()

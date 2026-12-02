@@ -132,7 +132,7 @@ std::vector<Token> Lexer::tokenize() {
             continue;
         }
 
-        if (c == '?' && peek(1) == '?') {
+        if ((c == '?' || c == '!') && peek(1) == c) {
             advance(2);
             tokens.push_back({TokenType::OP, source.substr(start_pos, 2), start_line, start_col});
             continue;

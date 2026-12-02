@@ -54,6 +54,7 @@ public:
 private:
     SymbolTable* current_scope;
     bool has_errors = false;
+    bool wasm_target = false;
     
     // Type inference support
     TypeInferencer type_inferencer;
@@ -105,6 +106,7 @@ public:
     ~SemanticAnalyzer() { delete current_scope; }
 
     void setSourcePath(std::string path) { source_path = std::move(path); }
+    void setWasmTarget() { wasm_target = true; }
     bool analyze(ProgramNode* program);
 };
 

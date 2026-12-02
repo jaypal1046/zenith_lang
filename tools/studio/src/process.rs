@@ -1,4 +1,4 @@
-use crate::win32::send_view;
+use crate::win32::{send_game_window, send_view};
 use std::io::{self, BufRead, BufReader, Read};
 use std::os::windows::io::AsRawHandle;
 use std::os::windows::process::CommandExt;
@@ -70,28 +70,40 @@ impl Drop for ProcessJob {
 pub struct Process {
     child: Child,
     job: ProcessJob,
+    window: ProcessWindow,
     output: Receiver<String>,
     exit_observed: Option<Instant>,
 }
 
+enum ProcessWindow {
+    None,
+    Embedded(HWND),
+    Game,
+}
+
 impl Process {
-    pub fn start(command: &mut Command, view: HWND) -> io::Result<Self> {
-        Self::spawn(command, view, false)
+    pub fn start(command: &mut Command) -> io::Result<Self> {
+        Self::spawn(command, ProcessWindow::None)
     }
 
-    pub fn start_streaming(command: &mut Command, view: HWND) -> io::Result<Self> {
-        Self::spawn(command, view, true)
+    pub fn start_embedded(command: &mut Command, view: HWND) -> io::Result<Self> {
+        Self::spawn(command, ProcessWindow::Embedded(view))
     }
 
-    fn spawn(command: &mut Command, view: HWND, streaming: bool) -> io::Result<Self> {
+    pub fn start_game(command: &mut Command) -> io::Result<Self> {
+        Self::spawn(command, ProcessWindow::Game)
+    }
+
+    fn spawn(command: &mut Command, window: ProcessWindow) -> io::Result<Self> {
         command
             .env_remove(DEV_PARENT)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        if !view.is_null() {
+        if let ProcessWindow::Embedded(view) = window {
             command.env(DEV_PARENT, (view as usize).to_string());
         }
+        let streaming = matches!(window, ProcessWindow::Game);
         let mut child = command.creation_flags(CREATE_NO_WINDOW).spawn()?;
         let job = ProcessJob::attach(&child);
         fn pump(mut reader: impl Read + Send + 'static, logs: Sender<String>, streaming: bool) {
@@ -141,6 +153,7 @@ impl Process {
         Ok(Self {
             child,
             job,
+            window,
             output,
             exit_observed: None,
         })
@@ -183,8 +196,16 @@ impl Process {
         Ok(None)
     }
 
-    pub fn stop(&mut self, view: HWND) {
-        if send_view(view, WM_CLOSE, 0) {
+    pub fn send_window_message(&self, message: u32, value: usize) -> bool {
+        match self.window {
+            ProcessWindow::None => false,
+            ProcessWindow::Embedded(view) => send_view(view, message, value),
+            ProcessWindow::Game => send_game_window(self.child.id(), message, value),
+        }
+    }
+
+    pub fn stop(&mut self) {
+        if self.send_window_message(WM_CLOSE, 0) {
             let deadline = Instant::now() + Duration::from_millis(250);
             while Instant::now() < deadline && matches!(self.child.try_wait(), Ok(None)) {
                 thread::sleep(Duration::from_millis(15));

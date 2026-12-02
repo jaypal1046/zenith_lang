@@ -866,6 +866,7 @@ static std::string inferMathBinaryResult(const std::string& left_type, const std
 
 static std::string inferGeneratedExpressionType(const ExprNode* expr) {
     if (!expr) return "";
+    if (auto* unary = dynamic_cast<const UnaryExprNode*>(expr)) return unary->type_hint;
     if (auto* id = dynamic_cast<const IdentifierNode*>(expr)) return id->type_hint;
     if (auto* str = dynamic_cast<const StringLiteralNode*>(expr)) return "String";
     if (auto* num = dynamic_cast<const NumberLiteralNode*>(expr)) return num->is_float ? "Float" : "Int";
@@ -1006,6 +1007,10 @@ std::string JSCodeGenerator::generateExpression(ExprNode* expr) {
         return left_expr + " " + binary->op + " " + right_expr;
     }
     if (auto* unary = dynamic_cast<UnaryExprNode*>(expr)) {
+        if (unary->op == "!!") {
+            return "((value) => { if (value == null) throw new Error(\"Null assertion failed: value is null\"); "
+                   "return value; })(" + generateExpression(unary->expression.get()) + ")";
+        }
         return unary->op + generateExpression(unary->expression.get());
     }
     if (auto* list_lit = dynamic_cast<ListLiteralNode*>(expr)) {

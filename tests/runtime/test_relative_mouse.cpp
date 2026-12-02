@@ -152,7 +152,11 @@ int main(int argc,char** argv) {
         assert(getPhysicalCursor(&cursor));
         const RECT interior{first.x + 1, first.y + 1, last.x - 1, last.y - 1};
         if (!PtInRect(&interior, cursor)) {
-            assert(setPhysicalCursor((first.x + last.x) / 2, (first.y + last.y) / 2));
+            if (!setPhysicalCursor((first.x + last.x) / 2, (first.y + last.y) / 2)) {
+                const DWORD error = GetLastError();
+                std::cerr << phase << ": desktop refused SetPhysicalCursorPos, Win32 error=" << error << '\n';
+                return error == ERROR_ACCESS_DENIED ? 2 : 1;
+            }
         }
         return captureForCheck(window, phase);
     };
@@ -198,12 +202,21 @@ int main(int argc,char** argv) {
         readClientBounds();
         assert(confined.left==first.x+1 && confined.top==first.y+1 && confined.right==last.x-1 && confined.bottom==last.y-1);
     }
-    Input::updateMouseDelta(100,-30);
-    SendMessageA(hwnd,WM_KILLFOCUS,0,0);
-    RECT released{};assert(GetClipCursor(&released));
-    assert(EqualRect(&original,&released) && Input::getMouseDeltaX()==0 && Input::getMouseDeltaY()==0);
-    if(int result=capture("Resume")) return result;
-    assert(window.isMouseCaptured());
+    RECT released{};
+    for (UINT interruption : {WM_KILLFOCUS, WM_CANCELMODE, WM_ENTERSIZEMOVE}) {
+        Input::updateMouseDelta(100, -30);
+        SendMessageA(hwnd, interruption, 0, 0);
+        assert(window.consumeFocusLoss() && !window.isMouseCaptured());
+        assert(GetClipCursor(&released) && EqualRect(&original, &released));
+        assert(Input::getMouseDeltaX() == 0 && Input::getMouseDeltaY() == 0);
+        if (interruption == WM_ENTERSIZEMOVE) {
+            assert(!window.captureMouse(true) && GetLastError() == ERROR_NOT_READY);
+            SendMessageA(hwnd, WM_EXITSIZEMOVE, 0, 0);
+            assert(window.consumeFocusLoss());
+        }
+        if (int result = capture("Resume")) return result;
+        assert(window.isMouseCaptured());
+    }
     for(int cycle=0;cycle<10;++cycle) {
         Input::updateKey('W',true);Input::updateMouseButton(0,true);
         Input::updateMouseDelta(70,-20);

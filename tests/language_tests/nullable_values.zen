@@ -13,10 +13,27 @@ Int read(Int? value = null) {
     return value ?? fallback();
 }
 
+Int requireValue(Int? value) {
+    return value!!;
+}
+
+class Score(Int? value = null) {
+    Int? get() { return value; }
+}
+
 Void main() {
     Int? present = Some(0);
     Int fromPresent = read(present);
     Int fromAbsent = absent() ?? fallback();
     Int fromDefault = read();
     println("nullable results: " + String(fromPresent) + "," + String(fromAbsent) + "," + String(fromDefault));
+    Score score = Score(Some(0));
+    if (score.get() != null) {
+        println("asserted score: " + String(score.get()!!));
+    }
+    List<Int>? items = null;
+    if (null == items) {
+        println("nullable list absent");
+    }
+    println("explicit null: " + String(read(null)));
 }

@@ -1,5 +1,6 @@
 use crate::theme::{ids, accent, accent_soft, bg, ink, muted};
-use crate::win32::{apply_dark_scrollbars, control, fill_rect, read_text, set_text, wide};
+use crate::scene_viewport::{self, Action as ViewAction, Id as ViewId, Object, Vec3, Viewport};
+use crate::win32::{apply_dark_scrollbars, control, fill_rect, prompt_text, read_text, set_text, wide};
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
@@ -9,12 +10,16 @@ use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 pub const SCENE_FILE: &str = "scene.tsv";
+pub const SCENE_EDITS_FILE: &str = "zenith.scene-edits.tsv";
 const SNAPSHOT_LIMIT: u64 = 1024 * 1024;
 const ENTITY_LIMIT: usize = 1024;
 const STATIC_END_ELLIPSIS: u32 = 0x4000;
+const STATIC_OWNER_DRAW: u32 = 0x000d;
+const STATIC_NOTIFY: u32 = 0x0100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct EntityId(u32, u32);
@@ -32,30 +37,48 @@ struct Entity {
     name: String,
     kind: String,
     properties: String,
+    position: String,
+    intensity: String,
+    editable: u8,
 }
 
 struct Snapshot {
     name: String,
     total: usize,
     entities: Vec<Entity>,
+    drafts: usize,
+    reply: u64,
+    status: String,
+    objects: Vec<Object>,
 }
 
 impl Snapshot {
     fn parse(text: &str) -> Option<Self> {
         let mut lines = text.lines();
-        let mut heading = lines.next()?.splitn(3, '\t');
-        if heading.next()? != "ZENITH_SCENE_V1" {
-            return None;
-        }
+        let mut heading = lines.next()?.split('\t');
+        let current = match heading.next()? {
+            "ZENITH_SCENE_V1" => false,
+            "ZENITH_SCENE_V2" => true,
+            _ => return None,
+        };
         let total = heading.next()?.parse::<usize>().ok()?;
+        let (drafts, reply) = if current {
+            (heading.next()?.parse().ok()?, heading.next()?.parse().ok()?)
+        } else { (0, 0) };
         let name = heading.next()?.to_owned();
+        let status = heading.next().unwrap_or_default().to_owned();
         let mut entities = Vec::new();
+        let mut objects = Vec::new();
         let mut ids = HashSet::new();
         for line in lines {
-            let fields: [&str; 12] = line.split('\t').collect::<Vec<_>>().try_into().ok()?;
+            let fields = line.split('\t').collect::<Vec<_>>();
             let [id, parent, name, kind, position, rotation, scale, velocity, grounded, clip, time, blend] =
-                fields;
+                <[&str; 12]>::try_from(fields.get(..12)?).ok()?;
+            let (editable, intensity) = if current {
+                (fields.get(12)?.parse::<u8>().ok()?, *fields.get(13)?)
+            } else { (0, "") };
             let id = EntityId::parse(id)?;
+            let parent = EntityId::parse(parent)?;
             if id.0 == 0 || !ids.insert(id) || entities.len() >= ENTITY_LIMIT {
                 return None;
             }
@@ -85,6 +108,9 @@ impl Snapshot {
             if !grounded.is_empty() {
                 properties.push_str(&format!("\r\nGrounded   {grounded}\r\n"));
             }
+            if !intensity.is_empty() {
+                properties.push_str(&format!("\r\nLight intensity   {}\r\n", decimal(intensity)));
+            }
             if !clip.is_empty() {
                 properties.push_str(&format!(
                     "\r\nAnimation\r\nClip   {clip}\r\nTime   {} s\r\n",
@@ -97,18 +123,34 @@ impl Snapshot {
                     ));
                 }
             }
+            if let (Some(position), Some(rotation), Some(scale)) =
+                (numbers(position), numbers(rotation), numbers(scale)) {
+                let bounds = fields.get(14).and_then(|value| numbers::<6>(value))
+                    .map(|[a,b,c,d,e,f]| [[a,b,c], [d,e,f]]);
+                objects.push(Object {
+                    id: (id.0, id.1), parent: (parent.0, parent.1), position, rotation, scale, bounds,
+                    kind: kind.to_owned(), name: name.clone(), movable: editable & 1 != 0,
+                });
+            }
             entities.push(Entity {
                 id,
-                parent: EntityId::parse(parent)?,
+                parent,
                 name,
                 kind: kind.to_owned(),
                 properties,
+                position: position.to_owned(),
+                intensity: intensity.to_owned(),
+                editable,
             });
         }
         (entities.len() == total.min(ENTITY_LIMIT)).then_some(Self {
             name,
             total,
             entities,
+            drafts,
+            reply,
+            status,
+            objects,
         })
     }
 
@@ -183,6 +225,15 @@ fn decimal(text: &str) -> String {
         .map_or_else(|| "—".to_owned(), |v| format!("{v:.2}"))
 }
 
+fn numbers<const N: usize>(text: &str) -> Option<[f32; N]> {
+    let mut fields = text.split_whitespace();
+    let mut result = [0.; N];
+    for value in &mut result {
+        *value = fields.next()?.parse::<f32>().ok().filter(|v| v.is_finite())?;
+    }
+    fields.next().is_none().then_some(result)
+}
+
 #[derive(PartialEq, Eq)]
 struct SceneRow {
     id: EntityId,
@@ -200,6 +251,13 @@ pub struct ScenePanel {
     list: HWND,
     inspector: HWND,
     details: HWND,
+    actions: [HWND; 4],
+    viewport_window: HWND,
+    viewport_caption: HWND,
+    viewport: Viewport,
+    queued_move: Option<(ViewId, Vec3)>,
+    visual_move: Option<(ViewId, Vec3)>,
+    sent: u64,
     rows: Vec<SceneRow>,
     snapshot: Option<Snapshot>,
     last_read: Vec<u8>,
@@ -256,6 +314,15 @@ impl ScenePanel {
         SendMessageW(details, 0x00d3, 3, 10 | (10 << 16));
         apply_dark_scrollbars(list);
         apply_dark_scrollbars(details);
+        let actions = [
+            (ids::SCENE_POSITION, "Move Live"),
+            (ids::SCENE_LIGHT, "Light Intensity"),
+            (ids::SCENE_APPLY, "Apply to Scene"),
+            (ids::SCENE_REVERT, "Revert Edits"),
+        ].map(|(id, label)| control(window, "BUTTON", label, WS_TABSTOP | BS_OWNERDRAW as u32, id));
+        let viewport_window = control(window, "STATIC", "", WS_TABSTOP | STATIC_OWNER_DRAW | STATIC_NOTIFY, ids::SCENE_VIEWPORT);
+        let viewport_caption = control(window, "STATIC", "Live Scene", STATIC_END_ELLIPSIS, ids::SCENE_VIEWPORT_CAPTION);
+        windows_sys::Win32::UI::Shell::SetWindowSubclass(viewport_window, Some(scene_viewport::mouse_proc), 1, 0);
         let panel = Self {
             title,
             summary,
@@ -263,6 +330,13 @@ impl ScenePanel {
             list,
             inspector,
             details,
+            actions,
+            viewport_window,
+            viewport_caption,
+            viewport: Viewport::default(),
+            queued_move: None,
+            visual_move: None,
+            sent: 0,
             rows: Vec::new(),
             snapshot: None,
             last_read: Vec::new(),
@@ -279,7 +353,7 @@ impl ScenePanel {
         panel
     }
 
-    fn controls(&self) -> [HWND; 6] {
+    fn controls(&self) -> [HWND; 12] {
         [
             self.title,
             self.summary,
@@ -287,21 +361,38 @@ impl ScenePanel {
             self.list,
             self.inspector,
             self.details,
+            self.actions[0],
+            self.actions[1],
+            self.actions[2],
+            self.actions[3],
+            self.viewport_window,
+            self.viewport_caption,
         ]
     }
 
     pub fn place(&self, area: Option<RECT>) {
         unsafe {
-            if let Some(area) = area {
+            if let Some(mut area) = area {
+                let width = area.right - area.left;
                 let height = area.bottom - area.top;
-                let list_height = ((height - 90) * 47 / 100).max(32);
+                if width >= 500 {
+                    let view_width = width - (width / 3).clamp(220, 310) - 8;
+                    MoveWindow(self.viewport_window, area.left, area.top, view_width, height.max(1), 1);
+                    area.left += view_width + 8;
+                } else {
+                    let view_height = (height / 3).max(1);
+                    MoveWindow(self.viewport_window, area.left, area.top, width.max(1), view_height, 1);
+                    area.top += view_height + 5;
+                }
+                let height = area.bottom - area.top;
+                let list_height = ((height - 152) * 45 / 100).max(32);
                 let controls = [
                     (self.title, 0, 21),
                     (self.summary, 22, 20),
                     (self.filter, 45, 23),
                     (self.list, 72, list_height),
                     (self.inspector, 78 + list_height, 22),
-                    (self.details, 102 + list_height, height - 102 - list_height),
+                    (self.details, 102 + list_height, height - 162 - list_height),
                 ];
                 for (control, y, h) in controls {
                     MoveWindow(
@@ -313,15 +404,47 @@ impl ScenePanel {
                         0,
                     );
                 }
+                let width = ((area.right - area.left - 4) / 2).max(1);
+                for (i, button) in self.actions.iter().enumerate() {
+                    MoveWindow(*button, area.left + (i % 2) as i32 * (width + 4),
+                               area.bottom - 56 + (i / 2) as i32 * 29, width, 25, 0);
+                }
             }
             for child in self.controls() {
-                ShowWindow(child, if area.is_some() { SW_SHOWNA } else { SW_HIDE });
+                ShowWindow(child, if area.is_some() && child != self.viewport_caption { SW_SHOWNA } else { SW_HIDE });
             }
+        }
+    }
+
+    pub fn place_workspace(&self, hierarchy: RECT, viewport: RECT, inspector: RECT) {
+        let place = |control, area: RECT| unsafe {
+            MoveWindow(control, area.left, area.top, (area.right - area.left).max(1),
+                       (area.bottom - area.top).max(1), 1);
+            ShowWindow(control, SW_SHOWNA);
+        };
+        let band = |area: RECT, top, bottom| RECT { top: area.top + top, bottom: area.top + bottom, ..area };
+        place(self.title, band(hierarchy, 0, 23));
+        place(self.summary, band(hierarchy, 24, 45));
+        place(self.filter, band(hierarchy, 48, 71));
+        place(self.list, RECT { top: hierarchy.top + 77, ..hierarchy });
+        place(self.viewport_caption, band(viewport, 0, 23));
+        place(self.viewport_window, RECT { top: viewport.top + 28, ..viewport });
+        place(self.inspector, band(inspector, 0, 23));
+        place(self.details, RECT { top: inspector.top + 28, bottom: inspector.bottom - 60, ..inspector });
+        let column = ((inspector.right - inspector.left - 6) / 2).max(1);
+        for (i, button) in self.actions.iter().enumerate() {
+            let x = inspector.left + (i % 2) as i32 * (column + 6);
+            let y = inspector.bottom - 55 + (i / 2) as i32 * 29;
+            place(*button, RECT { left: x, top: y, right: x + column, bottom: y + 25 });
         }
     }
 
     pub fn reset(&mut self, message: &'static str) {
         self.snapshot = None;
+        self.sent = 0;
+        self.viewport = Viewport::default();
+        self.queued_move = None;
+        self.visual_move = None;
         self.last_read.clear();
         self.next_read = Instant::now();
         self.selected = None;
@@ -362,6 +485,7 @@ impl ScenePanel {
             self.collapsed.retain(|id| live.contains(id));
         }
         self.snapshot = Some(snapshot);
+        if self.queued_move.is_none() && self.command_ready() { self.visual_move = None; }
         self.refresh();
     }
 
@@ -429,14 +553,128 @@ impl ScenePanel {
                 .map_or("No matching entities.", |entity| entity.properties.as_str()),
             None => self.message,
         };
+        let snapshot = self.snapshot.as_ref();
+        let mut text = text.to_owned();
+        if let Some(snapshot) = snapshot.filter(|snapshot| !snapshot.status.is_empty()) {
+            text.push_str("\r\n");
+            text.push_str(&snapshot.status);
+        }
         if self.details_text != text {
-            self.details_text = text.to_owned();
+            self.details_text = text.clone();
             unsafe {
                 let start = SendMessageW(self.details, 0x00ce, 0, 0);
-                set_text(self.details, text);
+                set_text(self.details, &text);
                 SendMessageW(self.details, 0x00b6, 0, start);
             }
         }
+        self.update_actions();
+        unsafe { InvalidateRect(self.viewport_window, null(), 0); }
+    }
+
+    fn selected_entity(&self) -> Option<&Entity> {
+        self.snapshot.as_ref()?.entities.iter().find(|entity| Some(entity.id) == self.selected)
+    }
+
+    fn command_ready(&self) -> bool {
+        self.snapshot.as_ref().is_some_and(|snapshot| snapshot.reply >= self.sent)
+    }
+
+    pub fn viewport_edit_pending(&self) -> bool {
+        self.queued_move.is_some() || (self.visual_move.is_some() && !self.command_ready())
+    }
+
+    fn update_actions(&self) {
+        let ready = self.command_ready() && self.queued_move.is_none();
+        let mask = self.selected_entity().map_or(0, |entity| entity.editable);
+        let drafts = self.snapshot.as_ref().is_some_and(|snapshot| snapshot.drafts > 0);
+        for (control, enabled) in self.actions.iter().zip([mask & 1 != 0, mask & 2 != 0, drafts, drafts]) {
+            unsafe { EnableWindow(*control, i32::from(ready && enabled)); }
+        }
+    }
+
+    pub fn flush_viewport_move(&mut self, folder: &Path) -> crate::cli::Result<()> {
+        if !self.command_ready() { return Ok(()); }
+        let Some(((index, generation), [x, y, z])) = self.queued_move.take() else { return Ok(()); };
+        if let Err(error) = self.send(folder, &format!("position {index} {generation} {x} {y} {z}")) {
+            self.visual_move = None;
+            self.update_actions();
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub fn viewport_input(&mut self, message: u32, data: isize) {
+        let mut rect = RECT::default();
+        unsafe { GetClientRect(self.viewport_window, &mut rect); }
+        let objects = self.snapshot.as_ref().map_or(&[][..], |snapshot| snapshot.objects.as_slice());
+        let selected = self.selected.map(|id| (id.0, id.1));
+        let ready = self.command_ready() && self.queued_move.is_none();
+        match self.viewport.input(message, data, [rect.right as f32, rect.bottom as f32],
+                                  objects, selected, self.visual_move, ready) {
+            Some(ViewAction::Select(id)) => {
+                self.selected = id.map(|(index, generation)| EntityId(index, generation));
+                if self.selected.is_some() && !self.rows.iter().any(|row| Some(row.id) == self.selected) {
+                    self.collapsed.clear();
+                    self.clear_filter();
+                }
+                let row = self.rows.iter().position(|row| Some(row.id) == self.selected);
+                unsafe { SendMessageW(self.list, LB_SETCURSEL, row.unwrap_or(usize::MAX), 0); }
+                self.refresh_details();
+            }
+            Some(ViewAction::Move(id, position)) => {
+                self.queued_move = Some((id, position));
+                self.visual_move = self.queued_move;
+                self.update_actions();
+            }
+            None => {}
+        }
+        unsafe { InvalidateRect(self.viewport_window, null(), 0); }
+    }
+
+    pub unsafe fn draw_viewport(&mut self, item: &DRAWITEMSTRUCT, font: HFONT) {
+        let objects = self.snapshot.as_ref().map_or(&[][..], |snapshot| snapshot.objects.as_slice());
+        self.viewport.draw(item, font, objects, self.selected.map(|id| (id.0, id.1)), self.visual_move);
+    }
+
+    pub fn edit(&mut self, button: usize, folder: &Path, owner: HWND, font: HFONT) -> crate::cli::Result<()> {
+        let Some(snapshot) = self.snapshot.as_ref().filter(|snapshot| snapshot.reply >= self.sent && self.queued_move.is_none()) else {
+            return Ok(());
+        };
+        let command = match button {
+            ids::SCENE_APPLY if snapshot.drafts > 0 => "save".to_owned(),
+            ids::SCENE_REVERT if snapshot.drafts > 0 => "discard".to_owned(),
+            ids::SCENE_POSITION | ids::SCENE_LIGHT => {
+                let Some(entity) = self.selected_entity() else { return Ok(()); };
+                let moving = button == ids::SCENE_POSITION;
+                if entity.editable & (if moving { 1 } else { 2 }) == 0 { return Ok(()); }
+                let id = entity.id;
+                let (title, label, initial) = if moving {
+                    ("Move Live", "Enter local X Y Z separated by spaces.", entity.position.as_str())
+                } else {
+                    ("Light Intensity", "Enter a light intensity from 0 to 1000.", entity.intensity.as_str())
+                };
+                let Some(input) = prompt_text(owner, title, label, initial, font) else { return Ok(()); };
+                let values = input.split_whitespace().map(str::parse::<f32>).collect::<Result<Vec<_>, _>>()?;
+                let valid = if moving {
+                    values.len() == 3 && values.iter().all(|value| value.abs() <= 1_000_000.0)
+                } else {
+                    values.len() == 1 && (0.0..=1000.0).contains(&values[0])
+                };
+                if !valid { return Err(label.into()); }
+                let values = values.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ");
+                format!("{} {} {} {values}", if moving { "position" } else { "intensity" }, id.0, id.1)
+            }
+            _ => return Ok(()),
+        };
+        self.send(folder, &command)
+    }
+
+    fn send(&mut self, folder: &Path, command: &str) -> crate::cli::Result<()> {
+        let sequence = self.sent + 1;
+        crate::session::write_atomic(&folder.join("scene-request.tsv"), format!("{sequence} {command}\n").as_bytes())?;
+        self.sent = sequence;
+        self.update_actions();
+        Ok(())
     }
 
     pub fn select(&mut self, toggle: bool) {

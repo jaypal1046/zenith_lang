@@ -16,7 +16,7 @@ use crate::project::{
 };
 use crate::run_profile::{RunProfile, Target};
 use crate::recovery::Recovery;
-use crate::scene_panel::{ScenePanel, SCENE_FILE};
+use crate::scene_panel::{ScenePanel, SCENE_EDITS_FILE, SCENE_FILE};
 use crate::session::{load_workspace_session, save_workspace_session, Layout, WorkspaceSession};
 use crate::settings::Settings;
 use crate::terminal::TerminalSession;
@@ -30,7 +30,7 @@ use crate::workspace_dialog::{self, Field};
 use crate::win32::{
     apply_dark_scrollbars, choose_file, choose_folder, choose_save_path, client_point, confirm_yes_no, control,
     copy_to_clipboard, draw_round_box, enable_dark_mode_app, enable_dark_title_bar, fill_rect,
-    prompt_text, read_text, reveal_in_explorer, send_view, set_text, wide,
+    open_in_chrome, prompt_text, read_text, reveal_in_explorer, set_text, wide,
 };
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -107,6 +107,16 @@ thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
 }
 
+fn scene_workspace_rects(width: i32, bottom: i32) -> [RECT; 3] {
+    let left = RAIL + 10;
+    let right = width - 12;
+    let available = (right - left).max(1);
+    let hierarchy_end = left + (available / 5).clamp(140, 240).min(available / 3);
+    let inspector_start = right - (available / 4).clamp(168, 300).min(available / 3);
+    let pane = |left, right| RECT { left, right, top: HEADER + 12, bottom: bottom - 8 };
+    [pane(left, hierarchy_end), pane(hierarchy_end + 14, inspector_start - 14), pane(inspector_start, right)]
+}
+
 #[derive(Clone, Copy)]
 enum Divider {
     Sidebar,
@@ -117,6 +127,7 @@ enum Divider {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BottomTab {
+    Assets,
     Output,
     Terminal,
     Problems,
@@ -132,7 +143,7 @@ pub struct App {
     options: Options,
     settings: Settings,
     window: HWND,
-    labels: [HWND; 4],
+    labels: [HWND; 3],
     run_button: HWND,
     run_dropdown: HWND,
     pause_button: HWND,
@@ -141,9 +152,8 @@ pub struct App {
     explorer_actions: [HWND; 4], // +File, +Dir, Refresh, Collapse
     output_actions: [HWND; 2],   // Next Err, Clear
     term_actions: [HWND; 2],     // Clear Term, Restart Shell
-    bottom_tabs: [HWND; 3],      // Output, Terminal, Problems
+    bottom_tabs: [HWND; 4],      // Output, Terminal, Problems, Assets
     rail: [HWND; 9],
-    scene_button: HWND,
     scene: ScenePanel,
     tab_buttons: [HWND; TAB_SLOTS],
     more_tabs: HWND,
@@ -185,7 +195,6 @@ pub struct App {
     git_poller: GitPoller,
     git: GitSnapshot,
     watcher: DirectoryWatcher,
-    game_view: HWND,
     build_error: HWND,
     rig_view: HWND,
     font: HFONT,
@@ -227,11 +236,10 @@ pub struct App {
     paused: bool,
     layout: Layout,
     explorer_visible: bool,
-    scene_visible: bool,
     output_visible: bool,
     sidebar_width: Option<i32>,
     split_width: Option<i32>,
-    game_height: Option<i32>,
+    scene_height: Option<i32>,
     output_height: Option<i32>,
     drag: Option<Divider>,
     diagnostics: Vec<Diagnostic>,
@@ -277,7 +285,7 @@ impl App {
         let run_dropdown = button(ids::RUN_DROPDOWN, "Desktop");
         let pause_button = button(ids::PAUSE, "Pause");
         let step_button = button(ids::STEP, "Step");
-        let rig_button = button(ids::OPEN_RIG, "Open Rig");
+        let rig_button = button(ids::OPEN_RIG, "Open Character");
         let explorer_actions = [
             button(ids::EXPLORER_NEW_FILE, "New File"),
             button(ids::EXPLORER_NEW_FOLDER, "New Folder"),
@@ -296,12 +304,13 @@ impl App {
             button(ids::BOTTOM_OUTPUT, "Output"),
             button(ids::BOTTOM_TERMINAL, "Terminal"),
             button(ids::BOTTOM_PROBLEMS, "Problems (0)"),
+            button(ids::BOTTOM_ASSETS, "Assets"),
         ];
 
         let rail = [
             (ids::EXPLORER_VIEW, "Files"),
             (ids::CODE_VIEW, "Code"),
-            (ids::GAME_VIEW, "Game"),
+            (ids::SCENE_VIEW, "Scene"),
             (ids::RIG_VIEW, "Rig"),
             (ids::SPLIT_VIEW, "Split"),
             (ids::SEARCH_FILES, "Search"),
@@ -310,7 +319,6 @@ impl App {
             (ids::TOGGLE_OUTPUT, "Panel"),
         ]
         .map(|(id, label)| button(id, label));
-        let scene_button = button(ids::SCENE_VIEW, "Scene");
         let tab_buttons = std::array::from_fn(|i| button(ids::TAB_START + i, ""));
         let close_tab = button(ids::CLOSE_TAB, "Close tab");
         let more_tabs = button(ids::MORE_TABS, "…");
@@ -342,8 +350,7 @@ impl App {
         let labels = [
             control(window, "STATIC", "Project", 0x4000, 0),
             control(window, "STATIC", "SOURCE", 0x0100 | 0x4000, ids::GOTO_SYMBOL),
-            control(window, "STATIC", "Game", 0x4000, 0),
-            control(window, "STATIC", "Rig Preview", 0x4000, 0),
+            control(window, "STATIC", "Character Preview", 0x4000, 0),
         ];
 
         let search = control(
@@ -494,24 +501,16 @@ impl App {
                 | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS) as u32,
             ids::PROBLEMS_LIST,
         );
-        let game_view = control(
-            window,
-            "STATIC",
-            "Press F5 to build and run.",
-            WS_CLIPCHILDREN | 0x0001 | 0x0200,
-            ids::GAME,
-        );
         let build_error = control(window, "STATIC", "", 0x00000200 | 0x00004000, ids::BUILD_ERROR);
         let rig_view = control(
             window,
             "STATIC",
-            "Open an OBJ and .zanim rig.",
+            "Open a .zmodel or an OBJ and .zanim rig.",
             WS_CLIPCHILDREN | 0x0001 | 0x0200,
             ids::RIG,
         );
-        let prev_vp = SetWindowLongPtrW(game_view, GWLP_WNDPROC, viewport_proc as *const () as isize);
+        let prev_vp = SetWindowLongPtrW(rig_view, GWLP_WNDPROC, viewport_proc as *const () as isize);
         ORIG_VIEWPORT_PROC = std::mem::transmute(prev_vp);
-        SetWindowLongPtrW(rig_view, GWLP_WNDPROC, viewport_proc as *const () as isize);
         let scene = ScenePanel::new(window, font);
 
         for child in labels
@@ -539,11 +538,9 @@ impl App {
                 replace_one,
                 replace_all,
                 problems_list,
-                game_view,
                 build_error,
                 rig_view,
                 brand,
-                scene_button,
                 close_tab,
                 more_tabs,
             ])
@@ -572,11 +569,6 @@ impl App {
         let prev_out = SetWindowLongPtrW(output, GWLP_WNDPROC, output_proc as *const () as isize);
         ORIG_OUTPUT_PROC = std::mem::transmute(prev_out);
 
-        let layout = if options.assets.is_some() {
-            Layout::Split
-        } else {
-            Layout::Code
-        };
         let expanded = options
             .entry
             .parent()
@@ -612,7 +604,6 @@ impl App {
             term_actions,
             bottom_tabs,
             rail,
-            scene_button,
             scene,
             tab_buttons,
             close_tab,
@@ -654,7 +645,6 @@ impl App {
             git_poller,
             git: GitSnapshot::default(),
             watcher,
-            game_view,
             build_error,
             rig_view,
             font,
@@ -694,13 +684,12 @@ impl App {
             build_failed: false,
             build_error_detail: None,
             paused: false,
-            layout,
+            layout: Layout::Rig,
             explorer_visible: true,
-            scene_visible: false,
             output_visible: true,
             sidebar_width: None,
             split_width: None,
-            game_height: None,
+            scene_height: None,
             output_height: None,
             drag: None,
             diagnostics: Vec::new(),
@@ -745,7 +734,9 @@ impl App {
             };
 
             let bar_x = w - 218;
-            move_to(self.brand, 16, 13, (bar_x - 28).max(120), 25);
+            move_to(self.brand, 16, 13, (bar_x - 172).max(120), 25);
+            move_to(self.pause_button, bar_x - 146, 9, 76, 32);
+            move_to(self.step_button, bar_x - 66, 9, 60, 32);
             move_to(self.run_dropdown, bar_x, 9, 100, 32);
             move_to(self.run_button, bar_x + 104, 9, 102, 32);
             self.refresh_run_control();
@@ -781,14 +772,17 @@ impl App {
             move_to(self.errors_badge, err_x, h - 22, err_w, 21);
             move_to(self.status, 28, h - 21, (err_x - 42).max(80), 20);
 
-            let (sidebar, code, game_height) = self.splits(w, h);
+            let (sidebar, code, scene_height) = self.splits(w, h);
             let editor_x = RAIL + sidebar + 14;
             let right = editor_x + code + 10;
             let dock_width = self.scene_dock_width(w);
             let view_width = w - right - 10 - dock_width;
             let view_right = right + view_width;
-            let scene_overlay = self.scene_is_visible() && dock_width == 0;
             let bottom = self.content_bottom(h);
+            let scene_workspace = self.layout == Layout::Scene;
+            let assets_visible = scene_workspace && self.output_visible && self.bottom_tab == BottomTab::Assets;
+            let [hierarchy, viewport, mut inspector] = scene_workspace_rects(w, bottom);
+            let output_right = if scene_workspace { inspector.left - 10 } else { w };
 
             // Explorer sidebar
             move_to(self.labels[0], RAIL + 10, HEADER + 8, (sidebar - 115).max(30), 22);
@@ -805,10 +799,21 @@ impl App {
                 bottom - HEADER - 99,
             );
             move_to(self.generated_button, RAIL + 5, bottom - 29, sidebar - 1, 26);
+            if assets_visible {
+                let top = bottom + if self.build_failed { 28 } else { 0 } + 34;
+                move_to(self.labels[0], RAIL + 12, top, 95, 23);
+                move_to(self.search, RAIL + 112, top, (output_right - RAIL - 380).max(100), 22);
+                for (i, child) in self.explorer_actions.into_iter().enumerate() {
+                    move_to(child, output_right - 260 + i as i32 * 28, top, 26, 23);
+                }
+                move_to(self.generated_button, output_right - 140, top, 126, 23);
+                move_to(self.files, RAIL + 8, top + 27, output_right - RAIL - 11,
+                        h - STATUS_HEIGHT - top - 32);
+            }
             for child in self.explorer_actions.into_iter().chain([
                 self.labels[0], self.search, self.files, self.generated_button,
             ]) {
-                ShowWindow(child, if self.explorer_visible { SW_SHOWNA } else { SW_HIDE });
+                ShowWindow(child, if assets_visible || (!scene_workspace && self.explorer_visible) { SW_SHOWNA } else { SW_HIDE });
             }
 
             // Editor + Find/Replace bar + Gutter
@@ -874,12 +879,12 @@ impl App {
                 self.find_next,
                 self.find_close,
             ] {
-                ShowWindow(ctrl, if self.find_visible { SW_SHOWNA } else { SW_HIDE });
+                ShowWindow(ctrl, if self.find_visible && !scene_workspace { SW_SHOWNA } else { SW_HIDE });
             }
             for ctrl in [self.replace_input, self.replace_one, self.replace_all] {
                 ShowWindow(
                     ctrl,
-                    if self.find_visible && self.replace_visible {
+                    if self.find_visible && self.replace_visible && !scene_workspace {
                         SW_SHOWNA
                     } else {
                         SW_HIDE
@@ -899,42 +904,45 @@ impl App {
 
             // Bottom Panel (Output / Terminal / Problems tabs + actions)
             let output_top = bottom + if self.build_failed { 28 } else { 0 };
-            move_to(self.build_error, RAIL + 8, bottom + 2, w - RAIL - 18, 24);
+            move_to(self.build_error, RAIL + 8, bottom + 2, output_right - RAIL - 18, 24);
             ShowWindow(self.build_error, if self.build_failed { SW_SHOWNA } else { SW_HIDE });
-            move_to(self.bottom_tabs[0], RAIL + 8, output_top + 5, 80, 23);
-            move_to(self.bottom_tabs[1], RAIL + 92, output_top + 5, 88, 23);
-            move_to(self.bottom_tabs[2], RAIL + 184, output_top + 5, 114, 23);
-            move_to(self.output_actions[0], w - 178, output_top + 5, 90, 23);
-            move_to(self.output_actions[1], w - 82, output_top + 5, 72, 23);
-            move_to(self.term_actions[0], w - 166, output_top + 5, 76, 23);
-            move_to(self.term_actions[1], w - 84, output_top + 5, 84, 23);
+            let tab_inset = if scene_workspace { 84 } else { 0 };
+            move_to(self.bottom_tabs[3], RAIL + 8, output_top + 5, 80, 23);
+            move_to(self.bottom_tabs[0], RAIL + 8 + tab_inset, output_top + 5, 80, 23);
+            move_to(self.bottom_tabs[1], RAIL + 92 + tab_inset, output_top + 5, 88, 23);
+            move_to(self.bottom_tabs[2], RAIL + 184 + tab_inset, output_top + 5, 114, 23);
+            ShowWindow(self.bottom_tabs[3], if scene_workspace && self.output_visible { SW_SHOWNA } else { SW_HIDE });
+            move_to(self.output_actions[0], output_right - 178, output_top + 5, 90, 23);
+            move_to(self.output_actions[1], output_right - 82, output_top + 5, 72, 23);
+            move_to(self.term_actions[0], output_right - 166, output_top + 5, 76, 23);
+            move_to(self.term_actions[1], output_right - 84, output_top + 5, 84, 23);
             let bottom_body_h = (h - STATUS_HEIGHT - output_top - 39).max(32);
             move_to(
                 self.output,
                 RAIL + 6,
                 output_top + 32,
-                w - RAIL - 18,
+                output_right - RAIL - 18,
                 bottom_body_h,
             );
             move_to(
                 self.problems_list,
                 RAIL + 6,
                 output_top + 32,
-                w - RAIL - 18,
+                output_right - RAIL - 18,
                 bottom_body_h,
             );
             move_to(
                 self.terminal_out,
                 RAIL + 6,
                 output_top + 32,
-                w - RAIL - 18,
+                output_right - RAIL - 18,
                 (bottom_body_h - 30).max(20),
             );
             move_to(
                 self.terminal_in,
                 RAIL + 8,
                 h - STATUS_HEIGHT - 30,
-                w - RAIL - 22,
+                output_right - RAIL - 22,
                 22,
             );
 
@@ -953,70 +961,42 @@ impl App {
             move_to(self.more_tabs, editor_x + code - 62, HEADER + 1, 28, TAB_HEIGHT - 3);
             move_to(self.close_tab, editor_x + code - 30, HEADER + 1, 28, TAB_HEIGHT - 3);
             self.refresh_tabs();
+            for control in [self.editor.hwnd, self.gutter, self.labels[1]] {
+                ShowWindow(control, if scene_workspace { SW_HIDE } else { SW_SHOWNA });
+            }
 
-            // Game & Rig Viewports
+            // Character preview and scene inspector
             let view_top = HEADER + 36;
-            let rig_top = if self.layout == Layout::Split {
-                view_top + game_height + 28
-            } else {
-                view_top
-            };
-            let game_layout = matches!(self.layout, Layout::Game | Layout::Split);
-            let has_game = game_layout && !scene_overlay;
-            let has_rig = matches!(self.layout, Layout::Rig | Layout::Split) && !scene_overlay;
+            let stacked = self.layout == Layout::Split && dock_width == 0;
+            let scene_bottom = if stacked { HEADER + 9 + scene_height } else { bottom };
+            let rig_top = if stacked { scene_bottom + 32 } else { view_top };
+            let rig_title_y = rig_top - 29;
             move_to(
                 self.labels[2],
                 right + 7,
-                HEADER + 7,
-                (view_width - 220).max(38),
-                24,
-            );
-            let rig_title_y = if self.layout == Layout::Split {
-                rig_top - 23
-            } else {
-                HEADER + 7
-            };
-            move_to(
-                self.labels[3],
-                right + 7,
                 rig_title_y,
-                (view_width - 115).max(55),
+                (view_width - 148).max(55),
                 24,
-            );
-            move_to(
-                self.game_view,
-                right,
-                view_top,
-                view_width,
-                if self.layout == Layout::Split {
-                    game_height
-                } else {
-                    bottom - view_top
-                },
             );
             move_to(self.rig_view, right, rig_top, view_width, bottom - rig_top);
-            move_to(self.pause_button, view_right - 217, HEADER + 3, 76, 27);
-            move_to(self.step_button, view_right - 137, HEADER + 3, 58, 27);
-            move_to(self.rig_button, view_right - 104, rig_title_y - 3, 104, 27);
-            move_to(self.scene_button, view_right - 75, HEADER + 3, 75, 27);
-            let scene_label = if scene_overlay { "Game" } else { "Scene" };
-            if read_text(self.scene_button) != scene_label {
-                set_text(self.scene_button, scene_label);
+            move_to(self.rig_button, view_right - 136, rig_title_y - 3, 136, 27);
+            if scene_workspace {
+                inspector.bottom = h - STATUS_HEIGHT - 8;
+                self.scene.place_workspace(hierarchy, viewport, inspector);
+            } else {
+                self.scene.place((self.layout == Layout::Split).then_some(RECT {
+                    left: if dock_width == 0 { right } else { view_right + 12 },
+                    top: HEADER + 9,
+                    right: w - 10,
+                    bottom: scene_bottom,
+                }));
             }
-            self.scene.place(self.scene_is_visible().then_some(RECT {
-                left: if scene_overlay { right } else { view_right + 12 },
-                top: if scene_overlay { view_top } else { HEADER + 9 },
-                right: w - 10,
-                bottom,
-            }));
 
             for (visible, children) in [
                 (
-                    has_game,
-                    [self.labels[2], self.game_view].as_slice(),
+                    matches!(self.layout, Layout::Rig | Layout::Split),
+                    [self.labels[2], self.rig_view, self.rig_button].as_slice(),
                 ),
-                (has_rig, [self.labels[3], self.rig_view, self.rig_button].as_slice()),
-                (game_layout, [self.scene_button, self.pause_button, self.step_button].as_slice()),
                 (
                     self.output_visible,
                     [
@@ -1066,34 +1046,36 @@ impl App {
             0
         };
         let available = width - RAIL - sidebar - 22 - self.scene_dock_width(width);
+        let minimum_view = if self.layout == Layout::Scene { 260 } else { 532 };
         let editor = if self.layout == Layout::Code {
             available
         } else {
             self.split_width
                 .unwrap_or((available * 45) / 100)
-                .clamp(230, (available - 260).max(230))
+                .clamp(230, (available - minimum_view).max(230))
         };
-        let content = self.content_bottom(height) - HEADER - 64;
-        let game = self
-            .game_height
+        let content = self.content_bottom(height) - HEADER - 9;
+        let scene = self
+            .scene_height
             .unwrap_or((content * 47) / 100)
-            .clamp(85, (content - 110).max(85));
-        (sidebar, editor, game)
+            .clamp(135, (content - 128).max(135));
+        (sidebar, editor, scene)
     }
 
     fn scene_is_visible(&self) -> bool {
-        self.scene_visible && matches!(self.layout, Layout::Game | Layout::Split)
+        matches!(self.layout, Layout::Scene | Layout::Split)
     }
 
     fn scene_dock_width(&self, width: i32) -> i32 {
-        if self.scene_is_visible() && width >= 1220 { (width / 5).clamp(240, 310) } else { 0 }
+        if self.layout == Layout::Split && width >= 1220 { (width / 5).clamp(240, 310) } else { 0 }
     }
 
     fn content_bottom(&self, height: i32) -> i32 {
         let bottom_h = if self.output_visible {
+            let minimum = if self.layout == Layout::Scene && self.bottom_tab == BottomTab::Assets { 153 } else { 96 };
             self.output_height
                 .unwrap_or(144)
-                .clamp(96, (height - HEADER - 180).max(96))
+                .clamp(minimum, (height - HEADER - 180).max(minimum))
         } else {
             if self.build_failed { 36 } else { 8 }
         };
@@ -1105,25 +1087,26 @@ impl App {
         unsafe {
             GetClientRect(self.window, &mut rect);
         }
-        let (sidebar, code, game) = self.splits(rect.right, rect.bottom);
+        let (sidebar, code, scene) = self.splits(rect.right, rect.bottom);
         let bottom = self.content_bottom(rect.bottom);
         let sidebar_edge = RAIL + sidebar + 8;
         let right = RAIL + sidebar + code + 24;
-        if self.explorer_visible && (sidebar_edge - 4..sidebar_edge + 5).contains(&x) && (HEADER..bottom).contains(&y) {
+        if self.layout != Layout::Scene && self.explorer_visible && (sidebar_edge - 4..sidebar_edge + 5).contains(&x) && (HEADER..bottom).contains(&y) {
             Some(Divider::Sidebar)
-        } else if self.layout != Layout::Code
+        } else if matches!(self.layout, Layout::Rig | Layout::Split)
             && (right - 8..right).contains(&x)
             && (HEADER..bottom).contains(&y)
         {
             Some(Divider::Editor)
         } else if self.layout == Layout::Split
+            && self.scene_dock_width(rect.right) == 0
             && x >= right
-            && x < rect.right - self.scene_dock_width(rect.right)
-            && (!self.scene_is_visible() || self.scene_dock_width(rect.right) != 0)
-            && (HEADER + 36 + game..HEADER + 41 + game).contains(&y)
+            && (HEADER + 7 + scene..HEADER + 12 + scene).contains(&y)
         {
             Some(Divider::Viewports)
-        } else if self.output_visible && x >= RAIL && (bottom - 2..bottom + 7).contains(&y) {
+        } else if self.output_visible && x >= RAIL
+            && (self.layout != Layout::Scene || x < scene_workspace_rects(rect.right, bottom)[2].left - 10)
+            && (bottom - 2..bottom + 7).contains(&y) {
             Some(Divider::Output)
         } else {
             None
@@ -1140,7 +1123,7 @@ impl App {
             Some(Divider::Editor) => {
                 self.split_width = Some(x - self.splits(rect.right, rect.bottom).0 - RAIL - 16)
             }
-            Some(Divider::Viewports) => self.game_height = Some(y - HEADER - 38),
+            Some(Divider::Viewports) => self.scene_height = Some(y - HEADER - 9),
             Some(Divider::Output) => {
                 self.output_height = Some(rect.bottom - STATUS_HEIGHT - y);
             }
@@ -1529,7 +1512,7 @@ impl App {
             unsafe {
                 ShowWindow(
                     child,
-                    if document.is_some() { SW_SHOWNA } else { SW_HIDE },
+                    if document.is_some() && self.layout != Layout::Scene { SW_SHOWNA } else { SW_HIDE },
                 );
             }
             if let Some(document) = document {
@@ -1555,11 +1538,11 @@ impl App {
         unsafe {
             ShowWindow(
                 self.close_tab,
-                if self.active.is_some() { SW_SHOWNA } else { SW_HIDE },
+                if self.active.is_some() && self.layout != Layout::Scene { SW_SHOWNA } else { SW_HIDE },
             );
             ShowWindow(
                 self.more_tabs,
-                if self.documents.len() > self.tab_count {
+                if self.documents.len() > self.tab_count && self.layout != Layout::Scene {
                     SW_SHOWNA
                 } else {
                     SW_HIDE
@@ -1754,7 +1737,7 @@ impl App {
 
     fn reload_saved_rig(&mut self, saved: &[PathBuf]) -> Result<()> {
         if self.options.assets.as_ref().is_some_and(|(mesh, rig)| {
-            saved.contains(mesh) || saved.contains(rig)
+            saved.contains(mesh) || rig.as_ref().is_some_and(|rig| saved.contains(rig))
         }) {
             self.start_rig()?;
         }
@@ -1951,20 +1934,17 @@ impl App {
         command.arg("build").arg(&entry)
             .args(["--device", profile.target.name(), "--profile", configuration])
             .arg("--output-dir").arg(candidate);
-        self.build = Some(Process::start(&mut command, null_mut())?);
+        self.build = Some(Process::start(&mut command)?);
         self.build_mode = mode;
         self.build_entry = entry;
         self.build_profile = profile;
         self.log("Studio", &format!("Compiler {}", self.options.compiler.display()));
         self.build_started = Some(Instant::now());
         set_text(self.status, if mode == BuildMode::Run {
-            "Building development preview"
+            "Building game"
         } else {
             "Building release"
         });
-        if mode == BuildMode::Run && self.game.is_none() && !self.build_failed {
-            set_text(self.game_view, "Building the game.");
-        }
         unsafe {
             InvalidateRect(self.run_button, null(), 0);
             InvalidateRect(self.gutter, null(), 0);
@@ -1975,19 +1955,20 @@ impl App {
     fn start_rig(&mut self) -> Result<()> {
         if let Some((mesh, rig)) = &self.options.assets {
             if let Some(mut process) = self.rig.take() {
-                process.stop(self.rig_view);
+                process.stop();
             }
             set_text(self.rig_view, "Loading character preview…");
             let mut command = self.command();
-            command.args(["devtools", "rig"]).arg(mesh).arg(rig);
-            self.rig = Some(Process::start(&mut command, self.rig_view)?);
+            command.args(["devtools", "rig"]).arg(mesh);
+            command.args(rig.iter());
+            self.rig = Some(Process::start_embedded(&mut command, self.rig_view)?);
         }
         Ok(())
     }
 
     fn stop_game(&mut self) {
         if let Some(mut game) = self.game.take() {
-            game.stop(self.game_view);
+            game.stop();
             let _ = Process::poll(&mut Some(game), |chunk| self.append_game_output(&chunk));
         }
         if let Some(slot) = self.runtime_slot.take() {
@@ -1997,7 +1978,6 @@ impl App {
         self.paused = false;
         self.scene.reset("Run a scene to inspect its entities.");
         set_text(self.pause_button, "Pause");
-        set_text(self.game_view, "Press F5 to build and run.");
         unsafe {
             InvalidateRect(self.run_button, null(), 0);
         }
@@ -2007,7 +1987,7 @@ impl App {
         self.queued = false;
         self.build_started = None;
         if let Some(mut build) = self.build.take() {
-            build.stop(null_mut());
+            build.stop();
             let _ = remove_if_present(&self.session.join("candidate"));
         }
     }
@@ -2019,7 +1999,7 @@ impl App {
         self.stop_game();
         self.clear_build_error();
         if let Some(mut test) = self.test.take() {
-            test.stop(null_mut());
+            test.stop();
         }
         self.test_entry = None;
     }
@@ -2052,23 +2032,19 @@ impl App {
         set_text(self.build_error, format!("  Build failed  ·  {detail}"));
         self.build_failed = true;
         set_text(self.status, if self.game.is_some() {
-            "Build failed. Previous preview still running."
+            "Build failed. Previous game still running."
         } else {
             "Build failed. See Output or Problems."
         });
         self.bottom_tab = if self.diagnostics.is_empty() { BottomTab::Output } else { BottomTab::Problems };
         self.output_visible = true;
         self.place();
-        if self.game.is_none() {
-            set_text(self.game_view, "Build failed");
-        }
         let ext = self.active_ext().to_string();
         let errs = self.active_error_lines();
         self.editor.rehighlight(&ext, &errs);
         self.refresh_problems();
         unsafe {
             InvalidateRect(self.gutter, null(), 0);
-            InvalidateRect(self.game_view, null(), 1);
         }
     }
 
@@ -2107,13 +2083,14 @@ impl App {
         }
         if self.build_profile.target == Target::Web {
             if self.open_web {
-                crate::win32::open_in_default_app(self.window, &destination.join(&artifact))?;
+                open_in_chrome(&destination.join(&artifact))?;
                 self.open_web = false;
+                set_text(self.status, "Opened game in Chrome. Watching for changes.");
+            } else {
+                set_text(self.status, "Web build updated. Refresh the game in Chrome.");
             }
             self.clear_build_error();
-            set_text(self.game_view, "Web preview");
-            set_text(self.status, "Web preview updated. Watching for changes.");
-            unsafe { InvalidateRect(self.game_view, null(), 1); }
+            self.scene.reset("Run a desktop scene to inspect its entities.");
             return Ok(());
         }
 
@@ -2133,14 +2110,22 @@ impl App {
         }
         let mut command = self.build_profile.launch(&executable, &self.options.root)?;
         command.env("ZENITH_STUDIO_SCENE", runtime.join(SCENE_FILE));
+        command.env("ZENITH_SCENE_EDITS", self.options.root.join(SCENE_EDITS_FILE));
+        let game = match Process::start_game(&mut command) {
+            Ok(game) => game,
+            Err(error) => {
+                let _ = remove_if_present(&runtime);
+                return Err(error.into());
+            }
+        };
         self.stop_game();
         self.runtime_slot = Some(slot);
-        self.game = Some(Process::start_streaming(&mut command, self.game_view)?);
+        self.game = Some(game);
         self.clear_build_error();
         self.scene.reset("Waiting for a Zenith Scene to publish its entities.");
         set_text(
             self.status,
-            format!("Running development preview. Watching for changes{elapsed_note}."),
+            format!("Desktop game launched{elapsed_note}. Watching for changes."),
         );
         self.refresh_problems();
         unsafe {
@@ -2150,10 +2135,10 @@ impl App {
     }
 
     fn pause(&mut self, paused: bool) {
-        if send_view(self.game_view, WM_APP + 1, usize::from(paused)) {
+        if self.game.as_ref().is_some_and(|game| game.send_window_message(WM_APP + 1, usize::from(paused))) {
             self.paused = paused;
             set_text(self.pause_button, if paused { "Resume" } else { "Pause" });
-            set_text(self.status, if paused { "Preview paused" } else { "Running development preview" });
+            set_text(self.status, if paused { "Game paused" } else { "Desktop game running" });
         }
     }
 
@@ -2389,7 +2374,7 @@ impl App {
         fs::create_dir(&project).map_err(|error| format!("Could not create {}. {error}", project.display()))?;
         let mut command = self.command();
         command.current_dir(&project).args(["create", ".", "--template", &values[2], "--platforms", &platforms]);
-        self.create = match Process::start(&mut command, null_mut()) {
+        self.create = match Process::start(&mut command) {
             Ok(process) => Some(process),
             Err(error) => {
                 let _ = fs::remove_dir(&project);
@@ -2511,12 +2496,11 @@ impl App {
         let session = WorkspaceSession {
             sidebar_width: self.sidebar_width,
             split_width: self.split_width,
-            game_height: self.game_height,
+            scene_height: self.scene_height,
             output_height: self.output_height,
             output_visible: Some(self.output_visible),
             layout: Some(self.layout),
             explorer_visible: Some(self.explorer_visible),
-            scene_visible: Some(self.scene_visible),
             open_tabs: self.documents.iter().map(|d| d.path.clone()).collect(),
             active_tab: self.active.and_then(|i| self.documents.get(i)).map(|d| d.path.clone()),
         };
@@ -2525,11 +2509,11 @@ impl App {
 
     fn restore_workspace(&mut self, session: WorkspaceSession) -> Result<()> {
         self.layout = session.layout.unwrap_or(self.layout);
+        if self.layout == Layout::Scene { self.bottom_tab = BottomTab::Assets; }
         self.explorer_visible = session.explorer_visible.unwrap_or(true);
-        self.scene_visible = session.scene_visible.unwrap_or(false);
         self.sidebar_width = session.sidebar_width;
         self.split_width = session.split_width;
-        self.game_height = session.game_height;
+        self.scene_height = session.scene_height;
         self.output_height = session.output_height;
         self.output_visible = session.output_visible.unwrap_or(true);
         if self.options.entry.is_file() {
@@ -2559,7 +2543,7 @@ impl App {
         self.save_current_session();
         self.stop_project_tasks();
         if let Some(mut rig) = self.rig.take() {
-            rig.stop(self.rig_view);
+            rig.stop();
         }
         let _ = fs::remove_dir_all(std::mem::replace(&mut self.session, session));
         self.dismiss_hover_popup();
@@ -2568,7 +2552,7 @@ impl App {
         self.run_profile = profile;
         self.options.assets = None;
         self.scene.clear_filter();
-        set_text(self.rig_view, "Open an OBJ and .zanim rig.");
+        set_text(self.rig_view, "Open a .zmodel or an OBJ and .zanim rig.");
         self.layout = Layout::Code;
         self.documents.clear();
         self.parked_editors.clear();
@@ -2677,12 +2661,11 @@ impl App {
             ("Open Folder", "Ctrl+Alt+O", ids::OPEN_PROJECT),
             ("Open Recent Project…", "", ids::OPEN_RECENT),
             ("View: Code", "Ctrl+1", ids::CODE_VIEW),
-            ("View: Game", "Ctrl+2", ids::GAME_VIEW),
+            ("View: Scene Hierarchy and Inspector", "Ctrl+2", ids::SCENE_VIEW),
             ("View: Rig", "Ctrl+3", ids::RIG_VIEW),
             ("View: Split", "Ctrl+4", ids::SPLIT_VIEW),
             ("Toggle Project Files", "Ctrl+B", ids::EXPLORER_VIEW),
-            ("Toggle Scene Hierarchy and Inspector", "Ctrl+I", ids::SCENE_VIEW),
-            ("Open Rig Preview", "", ids::OPEN_RIG),
+            ("Open Character Preview", "", ids::OPEN_RIG),
             ("Toggle Output Logs", "Ctrl+J", ids::TOGGLE_OUTPUT),
             ("Focus Integrated Terminal", "Ctrl+`", ids::BOTTOM_TERMINAL),
             ("Close Tab", "Ctrl+W", ids::CLOSE_TAB),
@@ -3397,6 +3380,7 @@ impl App {
                             self.refresh_tree();
                         }
                     } else {
+                        if self.layout == Layout::Scene { self.set_layout(Layout::Code); }
                         self.open(path)?;
                     }
                 }
@@ -3549,6 +3533,15 @@ impl App {
             ids::COMPLETE | ids::HOVER_INFO => {
                 self.request_lsp_at_caret(id);
             }
+            ids::TARGET_DESKTOP | ids::TARGET_WEB => {
+                let mut profile = self.run_profile.clone();
+                profile.target = if id == ids::TARGET_WEB { Target::Web } else { Target::Desktop };
+                if self.run_profile.target != profile.target {
+                    self.apply_run_profile(profile, self.options.entry.clone())?;
+                    self.place();
+                    set_text(self.status, "Run target changed. Press F5 to run.");
+                }
+            }
             ids::RUN | ids::RESTART => {
                 let saved = self.save_all()?;
                 self.reload_saved_rig(&saved)?;
@@ -3559,13 +3552,11 @@ impl App {
                 }
                 self.open_web = self.run_profile.target == Target::Web;
                 self.source_watch = Some(SourceWatch::new(&self.options.root, &self.options.entry));
-                self.bottom_tab = BottomTab::Output;
-                self.output_visible = true;
-                if matches!(self.layout, Layout::Code | Layout::Rig) {
-                    self.set_layout(Layout::Game);
-                } else {
-                    self.place();
+                if self.layout != Layout::Scene || self.bottom_tab != BottomTab::Assets {
+                    self.bottom_tab = BottomTab::Output;
                 }
+                self.output_visible = true;
+                self.place();
                 self.start_build(BuildMode::Run);
             }
             ids::BUILD_PROJECT => {
@@ -3590,8 +3581,8 @@ impl App {
                 if !self.paused {
                     self.pause(true);
                 }
-                if self.paused {
-                    send_view(self.game_view, WM_APP + 2, 0);
+                if let Some(game) = self.game.as_ref().filter(|_| self.paused) {
+                    game.send_window_message(WM_APP + 2, 0);
                 }
             }
             ids::OPEN_RIG => {
@@ -3599,22 +3590,25 @@ impl App {
                     self.window,
                     &self.options.root,
                     "Open model",
-                    "Wavefront OBJ",
-                    "obj",
+                    "Zenith character or Wavefront OBJ",
+                    "zmodel;*.obj",
                 ) {
-                    if let Some(rig) = choose_file(
-                        self.window,
-                        mesh.parent().unwrap_or(&self.options.root),
-                        "Open animation rig",
-                        "Zenith animation",
-                        "zanim",
-                    ) {
-                        self.options.assets = Some((mesh, rig));
-                        if self.layout == Layout::Game {
-                            self.set_layout(Layout::Split);
-                        }
-                        self.start_rig()?;
+                    let rig = if mesh.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zmodel")) {
+                        None
+                    } else {
+                        let Some(rig) = choose_file(
+                            self.window, mesh.parent().unwrap_or(&self.options.root),
+                            "Open animation rig", "Zenith animation", "zanim",
+                        ) else { return Ok(()); };
+                        Some(rig)
+                    };
+                    self.options.assets = Some((mesh, rig));
+                    if self.layout == Layout::Scene {
+                        self.set_layout(Layout::Split);
+                    } else if self.layout == Layout::Code {
+                        self.set_layout(Layout::Rig);
                     }
+                    self.start_rig()?;
                 }
             }
             ids::TEST if self.test.is_none() => {
@@ -3641,7 +3635,7 @@ impl App {
                     command.arg(&path);
                     test_entry = Some(path);
                 }
-                self.test = Some(Process::start(&mut command, null_mut())?);
+                self.test = Some(Process::start(&mut command)?);
                 self.test_entry = test_entry;
                 unsafe { InvalidateRect(self.run_button, null(), 0); }
                 self.bottom_tab = BottomTab::Output;
@@ -3650,30 +3644,39 @@ impl App {
                 set_text(self.status, "Running tests…");
             }
             ids::CODE_VIEW => self.set_layout(Layout::Code),
-            ids::GAME_VIEW => self.set_layout(Layout::Game),
+            ids::SCENE_VIEW => self.set_layout(Layout::Scene),
             ids::RIG_VIEW => self.set_layout(Layout::Rig),
             ids::SPLIT_VIEW => self.set_layout(Layout::Split),
             ids::EXPLORER_VIEW => {
+                if self.layout == Layout::Scene {
+                    self.bottom_tab = BottomTab::Assets;
+                    self.output_visible = true;
+                    self.place();
+                    unsafe { SetFocus(self.search); }
+                    return Ok(());
+                }
                 self.explorer_visible = !self.explorer_visible;
                 self.place();
                 unsafe { SetFocus(if self.explorer_visible { self.files } else { self.editor.hwnd }); }
             }
-            ids::SCENE_VIEW => {
-                if !matches!(self.layout, Layout::Game | Layout::Split) {
-                    self.layout = Layout::Game;
-                    self.scene_visible = true;
-                } else {
-                    self.scene_visible = !self.scene_visible;
-                }
-                self.place();
-            }
             ids::SCENE_FILTER => self.scene.refresh(),
+            ids::SCENE_POSITION | ids::SCENE_LIGHT | ids::SCENE_APPLY | ids::SCENE_REVERT => {
+                if let Some(slot) = self.runtime_slot {
+                    let folder = self.runtime_path(slot);
+                    self.scene.edit(id, &folder, self.window, self.font)?;
+                }
+            }
             ids::TOGGLE_OUTPUT => {
                 self.output_visible = !self.output_visible;
                 self.place();
             }
             ids::BOTTOM_OUTPUT => {
                 self.bottom_tab = BottomTab::Output;
+                self.output_visible = true;
+                self.place();
+            }
+            ids::BOTTOM_ASSETS if self.layout == Layout::Scene => {
+                self.bottom_tab = BottomTab::Assets;
                 self.output_visible = true;
                 self.place();
             }
@@ -3726,6 +3729,12 @@ impl App {
     }
 
     fn set_layout(&mut self, layout: Layout) {
+        if layout == Layout::Scene && self.layout != Layout::Scene {
+            self.bottom_tab = BottomTab::Assets;
+            self.output_visible = true;
+        } else if layout != Layout::Scene && self.bottom_tab == BottomTab::Assets {
+            self.bottom_tab = BottomTab::Output;
+        }
         self.layout = layout;
         self.place();
     }
@@ -3820,8 +3829,10 @@ impl App {
     }
 
     fn poll(&mut self) -> Result<()> {
-        if let Some(slot) = self.runtime_slot.filter(|_| self.scene_is_visible()) {
-            self.scene.poll(&self.runtime_path(slot).join(SCENE_FILE));
+        if let Some(slot) = self.runtime_slot.filter(|_| self.scene_is_visible() || self.scene.viewport_edit_pending()) {
+            let folder = self.runtime_path(slot);
+            self.scene.poll(&folder.join(SCENE_FILE));
+            self.scene.flush_viewport_move(&folder)?;
         }
         if self.source_watch.as_mut().is_some_and(|watch| watch.poll(&self.options.root, &self.options.entry)) {
             self.start_build(BuildMode::Run);
@@ -3930,22 +3941,25 @@ impl App {
         }
         if let Some(status) = game_status {
             self.stop_game();
-            if self.build_failed {
-                set_text(self.game_view, "Build failed");
-            } else {
-                set_text(self.game_view, if status.success() { "Program completed" } else { "Program exited with an error" });
-                if self.build.is_none() && build_status.is_none() {
-                    set_text(self.status, format!("Program {status}. Watching for changes."));
-                }
+            if !self.build_failed && self.build.is_none() && build_status.is_none() {
+                set_text(self.status, format!("Program {status}. Watching for changes."));
             }
             self.log("Game", &status.to_string());
             unsafe {
                 InvalidateRect(self.run_button, null(), 0);
-                InvalidateRect(self.game_view, null(), 1);
             }
         }
         if let Some(status) = rig_status {
-            set_text(self.rig_view, "Open an OBJ and .zanim rig.");
+            set_text(self.rig_view, if status.success() {
+                "Open a .zmodel or an OBJ and .zanim rig."
+            } else {
+                "Model import failed. See Output."
+            });
+            if !status.success() {
+                self.bottom_tab = BottomTab::Output;
+                self.output_visible = true;
+                self.place();
+            }
             self.log("Rig", &status.to_string());
             unsafe {
                 InvalidateRect(self.rig_view, null(), 1);
@@ -3978,13 +3992,17 @@ impl App {
     fn active_button(&self, id: usize) -> bool {
         match id {
             ids::CODE_VIEW => self.layout == Layout::Code,
-            ids::GAME_VIEW => self.layout == Layout::Game,
+            ids::SCENE_VIEW => self.layout == Layout::Scene,
             ids::RIG_VIEW => self.layout == Layout::Rig,
             ids::SPLIT_VIEW => self.layout == Layout::Split,
-            ids::EXPLORER_VIEW => self.explorer_visible,
-            ids::SCENE_VIEW => self.scene_is_visible(),
+            ids::EXPLORER_VIEW => {
+                if self.layout == Layout::Scene {
+                    self.output_visible && self.bottom_tab == BottomTab::Assets
+                } else { self.explorer_visible }
+            }
             ids::TOGGLE_OUTPUT => self.output_visible,
             ids::BOTTOM_OUTPUT => self.bottom_tab == BottomTab::Output,
+            ids::BOTTOM_ASSETS => self.bottom_tab == BottomTab::Assets,
             ids::BOTTOM_TERMINAL => self.bottom_tab == BottomTab::Terminal,
             ids::BOTTOM_PROBLEMS => self.bottom_tab == BottomTab::Problems,
             ids::PAUSE => self.paused,
@@ -4017,6 +4035,14 @@ impl App {
         let choice = unsafe {
             let popup = CreatePopupMenu();
             if popup.is_null() { return Err(std::io::Error::last_os_error().into()); }
+            for (target, id, title) in [
+                (Target::Desktop, ids::TARGET_DESKTOP, "Desktop"),
+                (Target::Web, ids::TARGET_WEB, "Web (Google Chrome)"),
+            ] {
+                let checked = if self.run_profile.target == target { MF_CHECKED } else { MF_UNCHECKED };
+                AppendMenuW(popup, MF_STRING | checked, id, wide(title).as_ptr());
+            }
+            AppendMenuW(popup, MF_SEPARATOR, 0, null());
             for (id, title) in [
                 (ids::RUN, "Run Project\tF5"),
                 (ids::RESTART, "Restart\tCtrl+Shift+F5"),
@@ -4100,10 +4126,10 @@ impl App {
         self.terminal.stop();
         self.stop_project_tasks();
         if let Some(mut process) = self.create.take() {
-            process.stop(null_mut());
+            process.stop();
         }
         if let Some(mut process) = self.rig.take() {
-            process.stop(self.rig_view);
+            process.stop();
         }
         let _ = fs::remove_dir_all(&self.session);
     }
@@ -4299,27 +4325,12 @@ unsafe extern "system" fn viewport_proc(
                 let Some(app) = borrow.as_ref() else {
                     return false;
                 };
-                let id = GetDlgCtrlID(hwnd) as usize;
-                let is_rig = id == ids::RIG;
-                let msg = read_text(hwnd);
-                let (headline, hint) = if is_rig {
-                    if app.rig.is_some() {
-                        ("Loading Character Rig", "Preparing interactive 3D rig viewport…")
-                    } else {
-                        ("Rig Preview Idle", "Click Open Rig to load an .obj mesh and .zanim rig.")
-                    }
-                } else if msg.starts_with("Build failed") {
-                    ("Build failed", "See Problems or Output. Save a fix or use Restart.")
-                } else if app.build.is_some() {
-                    ("Building Zenith Game", "Transpiling & compiling C++ runtime…")
-                } else if msg.starts_with("Program") {
-                    (msg.as_str(), "Studio is watching for saved changes. See Output for program logs.")
-                } else if msg == "Web preview" {
-                    ("Web preview", "Refresh the browser after a saved change.")
+                let (headline, hint) = if app.rig.is_some() {
+                    ("Loading Character Rig", "Preparing interactive 3D rig viewport.")
                 } else {
-                    ("Game Viewport Ready", "Press F5 to build & run  ·  F6 to run tests.")
+                    ("Character Preview", "Open a .zmodel or an OBJ and .zanim pair to test clips and movement.")
                 };
-                theme::paint_viewport_card(hwnd, app.font, app.small_font, is_rig, headline, hint);
+                theme::paint_character_preview(hwnd, app.font, app.small_font, headline, hint);
                 true
             });
             if painted {
@@ -4466,6 +4477,8 @@ unsafe extern "system" fn window_proc(
                     );
                 } else if item.CtlID as usize == ids::SCENE_LIST {
                     app.scene.draw_row(item, app.font, app.small_font);
+                } else if item.CtlID as usize == ids::SCENE_VIEWPORT {
+                    app.scene.draw_viewport(item, app.small_font);
                 } else if item.CtlID as usize == ids::PROBLEMS_LIST {
                     let display: Vec<(String, String)> = app
                         .problems_cache
@@ -4559,9 +4572,20 @@ unsafe extern "system" fn window_proc(
                     );
                 }
 
-                let (sidebar, code, game_h) = app.splits(rect.right, rect.bottom);
+                let (sidebar, code, scene_height) = app.splits(rect.right, rect.bottom);
                 let bottom = app.content_bottom(rect.bottom);
-                if app.explorer_visible {
+                if app.layout == Layout::Scene {
+                    let [hierarchy, viewport, mut inspector] = scene_workspace_rects(rect.right, bottom);
+                    inspector.bottom = rect.bottom - STATUS_HEIGHT - 8;
+                    for pane in [hierarchy, viewport, inspector] {
+                        let frame = RECT {
+                            left: pane.left - 4, top: pane.top - 4,
+                            right: pane.right + 4, bottom: pane.bottom + 4,
+                        };
+                        draw_round_box(dc, &frame, bg(), edge(), 6);
+                    }
+                }
+                if app.explorer_visible && app.layout != Layout::Scene {
                     draw_round_box(dc, &RECT {
                         left: RAIL + 6, top: HEADER + 33,
                         right: RAIL + sidebar + 4, bottom: HEADER + 59,
@@ -4572,12 +4596,15 @@ unsafe extern "system" fn window_proc(
                     }, bg(), edge(), 4);
                 }
                 if app.output_visible {
+                    let output_right = if app.layout == Layout::Scene {
+                        scene_workspace_rects(rect.right, bottom)[2].left - 10
+                    } else { rect.right };
                     draw_round_box(
                         dc,
                         &RECT {
                             left: RAIL + 5,
                             top: bottom + 31,
-                            right: rect.right - 11,
+                            right: output_right - 11,
                             bottom: rect.bottom - STATUS_HEIGHT - 5,
                         },
                         bg(),
@@ -4590,7 +4617,7 @@ unsafe extern "system" fn window_proc(
                             &RECT {
                                 left: RAIL + 6,
                                 top: rect.bottom - STATUS_HEIGHT - 32,
-                                right: rect.right - 12,
+                                right: output_right - 12,
                                 bottom: rect.bottom - STATUS_HEIGHT - 7,
                             },
                             bg(),
@@ -4601,7 +4628,7 @@ unsafe extern "system" fn window_proc(
                 }
 
                 // Subtle splitter indicator & tactile dots between Editor and Viewports
-                if app.layout != Layout::Code {
+                if matches!(app.layout, Layout::Rig | Layout::Split) {
                     let right = RAIL + sidebar + code + 18;
                     let dock_width = app.scene_dock_width(rect.right);
                     let view_right = rect.right - 10 - dock_width;
@@ -4634,14 +4661,15 @@ unsafe extern "system" fn window_proc(
                             edge_bright(),
                         );
                     }
-                    if app.layout == Layout::Split && (!app.scene_is_visible() || dock_width != 0) {
+                    if app.layout == Layout::Split && dock_width == 0 {
+                        let split_y = HEADER + 9 + scene_height;
                         fill_rect(
                             dc,
                             &RECT {
                                 left: right + 6,
-                                top: HEADER + 37 + game_h,
+                                top: split_y,
                                 right: view_right,
-                                bottom: HEADER + 39 + game_h,
+                                bottom: split_y + 2,
                             },
                             edge(),
                         );
@@ -4651,9 +4679,9 @@ unsafe extern "system" fn window_proc(
                                 dc,
                                 &RECT {
                                     left: mid_x + dx - 1,
-                                    top: HEADER + 36 + game_h,
+                                    top: split_y - 1,
                                     right: mid_x + dx + 2,
-                                    bottom: HEADER + 40 + game_h,
+                                    bottom: split_y + 3,
                                 },
                                 edge_bright(),
                             );
@@ -4662,12 +4690,15 @@ unsafe extern "system" fn window_proc(
                 }
                 if app.output_visible {
                     let top = bottom + 3;
+                    let right = if app.layout == Layout::Scene {
+                        scene_workspace_rects(rect.right, bottom)[2].left - 10
+                    } else { rect.right };
                     fill_rect(
                         dc,
                         &RECT {
                             left: RAIL,
                             top,
-                            right: rect.right,
+                            right,
                             bottom: top + 1,
                         },
                         edge(),
@@ -4739,9 +4770,19 @@ unsafe extern "system" fn window_proc(
                 let (x, y) = client_point(l);
                 app.editor_context_menu(x, y)
             }
+            crate::scene_viewport::MESSAGE => {
+                app.scene.viewport_input(w as u32, l);
+                Ok(())
+            }
             WM_COMMAND if w & 0xffff == ids::SCENE_LIST
                 && matches!((w >> 16) as u32, LBN_SELCHANGE | LBN_DBLCLK) => {
                 app.scene.select(w >> 16 == LBN_DBLCLK as usize);
+                Ok(())
+            }
+            WM_COMMAND if w & 0xffff == ids::FILES && app.layout == Layout::Scene
+                && w >> 16 == LBN_SELCHANGE as usize => {
+                let index = SendMessageW(app.files, LB_GETCURSEL, 0, 0) as usize;
+                app.tree_selection = app.rows.get(index).map(|row| row.path.clone());
                 Ok(())
             }
             WM_LBUTTONUP | WM_CAPTURECHANGED => {
@@ -4752,7 +4793,9 @@ unsafe extern "system" fn window_proc(
             }
             WM_COMMAND
                 if w >> 16 == 0
-                    || (w & 0xffff == ids::FILES && w >> 16 == LBN_SELCHANGE as usize)
+                    || (w & 0xffff == ids::FILES &&
+                        (w >> 16 == LBN_SELCHANGE as usize ||
+                         (app.layout == Layout::Scene && w >> 16 == LBN_DBLCLK as usize)))
                     || (w & 0xffff == ids::PROBLEMS_LIST && w >> 16 == LBN_DBLCLK as usize)
                     || (matches!(w & 0xffff, ids::SEARCH | ids::EDITOR | ids::FIND_INPUT | ids::SCENE_FILTER)
                         && w >> 16 == EN_CHANGE as usize) =>
@@ -5136,7 +5179,7 @@ pub fn run() -> Result<()> {
                     0x4a if ctrl => Some(ids::TOGGLE_OUTPUT),
                     0x57 if ctrl => Some(ids::CLOSE_TAB),
                     0x31 if ctrl => Some(ids::CODE_VIEW),
-                    0x32 if ctrl => Some(ids::GAME_VIEW),
+                    0x32 if ctrl => Some(ids::SCENE_VIEW),
                     0x33 if ctrl => Some(ids::RIG_VIEW),
                     0x34 if ctrl => Some(ids::SPLIT_VIEW),
                     _ => None,

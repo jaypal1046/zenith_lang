@@ -122,10 +122,12 @@ impl SourceWatch {
 
     fn snapshot(root: &Path, entry: &Path) -> Vec<(PathBuf, Option<SystemTime>, u64)> {
         let mut paths = crate::project::project_files(root, false).files;
+        let windows = root.join("windows");
+        let web = root.join("web");
         paths.retain(|path| {
             path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zen"))
-                || path.starts_with(root.join("windows"))
-                || path.starts_with(root.join("web"))
+                || path.starts_with(&windows)
+                || path.starts_with(&web)
         });
         if !paths.iter().any(|path| path == entry) {
             paths.push(entry.to_path_buf());

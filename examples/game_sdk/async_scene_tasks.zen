@@ -21,14 +21,14 @@ class AsyncSDKScene() implements Scene {
         taskId = startAsyncTask(worker, "SDK task", "onResult", "onError", -1);
     }
 
-    Void onResult(value: String) {
+    Void onResult(String value) {
         result = value;
         successes = successes + 1;
         println(value);
         requestGameExit();
     }
 
-    Void onError(message: String) {
+    Void onError(String message) {
         error = message;
         failures = failures + 1;
         println(message);

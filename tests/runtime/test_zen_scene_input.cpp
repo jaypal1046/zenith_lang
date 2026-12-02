@@ -60,9 +60,24 @@ static void checkPauseMenu() {
     host.update(0.2f);
     assert(player.z < stoppedZ);
 
+    auto camera = scene.camera3D(scene.camera);
+    camera.rotationX = 0.15f;
+    camera.rotationY = 0.25f;
+    for (int cycle = 0; cycle < 3; ++cycle) {
+        scene.controlsEnabled = true;
+        Input::updateKey('W', true);
+        Input::updateMouseDelta(180, -90);
+        host.onFocusChanged(false);
+        host.onFocusChanged(true);
+        assert(scene.paused && !scene.controlsEnabled && !Input::isKeyDown(KeyCode::W));
+        assert(player.moveInputZ == 0 && Input::getMouseDeltaX() == 0 && Input::getMouseDeltaY() == 0);
+        const float beforeResume = player.z;
+        Input::updateKey(VK_RETURN, true);
+        host.update(0.0f);
+        assert(!scene.paused && player.z == beforeResume);
+        assert(camera.rotationX == 0.15f && camera.rotationY == 0.25f);
+    }
     host.onFocusChanged(false);
-    host.onFocusChanged(true);
-    assert(scene.paused && !Input::isKeyDown(KeyCode::W));
     NativeWindow exitWindow;
     activeGameWindow = &exitWindow;
     Input::updateKey('Q', true);

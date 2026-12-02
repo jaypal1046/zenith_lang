@@ -90,7 +90,7 @@ class InteractiveScene3D() implements Scene {
         view.farClip = 45.0;
     }
 
-    EntityId roomBox(label: String, x: Float, y: Float, z: Float, width: Float, height: Float, depth: Float, tint: String, solid: Bool) {
+    EntityId roomBox(String label, Float x, Float y, Float z, Float width, Float height, Float depth, String tint, Bool solid) {
         EntityId box = spawnMesh(label, "examples/assets/sdk/room_box.obj", "", x, y, z);
         Transform3DView transform = transform3D(box);
         transform.scaleX = width;
@@ -102,7 +102,7 @@ class InteractiveScene3D() implements Scene {
         return box;
     }
 
-    Void onFocusChanged(focused: Bool) {
+    Void onFocusChanged(Bool focused) {
         if (!focused) {
             if (hasPlayed) { pauseGame(); }
         }
@@ -132,7 +132,7 @@ class InteractiveScene3D() implements Scene {
         }
     }
 
-    Void onFrame(dt: Float) {
+    Void onFrame(Float dt) {
         if (paused) {
             Bool resumeRequested = wasKeyPressed("Escape");
             if (wasKeyPressed("Enter")) { resumeRequested = true; }
@@ -156,7 +156,7 @@ class InteractiveScene3D() implements Scene {
         }
     }
 
-    Void updateGameplay(dt: Float) {
+    Void updateGameplay(Float dt) {
         if (attendantWaving) {
             if (!animationPlaying3D(attendant)) {
                 attendantWaving = false;
@@ -226,7 +226,7 @@ class InteractiveScene3D() implements Scene {
         else { panel.tint = "#ffae59"; }
     }
 
-    Void onDraw(canvas: Canvas, alpha: Float) {
+    Void onDraw(Canvas canvas, Float alpha) {
         if (paused) {
             drawPauseMenu(canvas);
         } else {
@@ -234,7 +234,7 @@ class InteractiveScene3D() implements Scene {
         }
     }
 
-    Void drawPauseMenu(canvas: Canvas) {
+    Void drawPauseMenu(Canvas canvas) {
         Float width = 32.0;
         if (canvas.mediaWidth() < 36.0) { width = canvas.mediaWidth() - 4.0; }
         Float remainingWidth = canvas.mediaWidth() - width;
@@ -249,7 +249,7 @@ class InteractiveScene3D() implements Scene {
         drawAimSettings(canvas, 2.0, 1.0);
     }
 
-    Void drawGameplayHud(canvas: Canvas) {
+    Void drawGameplayHud(Canvas canvas) {
         canvas.drawText("MOTOR HALL", 2.0, 1.0, "white");
         canvas.drawText("WASD move | Arrows look | Space jump | Shift sprint", 2.0, 2.0, "white");
         if (controlsEnabled) {
@@ -279,7 +279,7 @@ class InteractiveScene3D() implements Scene {
         canvas.drawLine(centerX, centerY - 0.24, centerX, centerY + 0.24, reticleColor);
     }
 
-    Void drawAimSettings(canvas: Canvas, x: Float, y: Float) {
+    Void drawAimSettings(Canvas canvas, Float x, Float y) {
         String invertStatus = "off";
         if (invertMouseY) { invertStatus = "on"; }
         String settings = "Aim " + mouseSensitivityPercent + "% | 1 slower | 2 faster | 3 invert Y: ";

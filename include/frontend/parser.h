@@ -11,6 +11,9 @@
 struct ParseError : std::runtime_error {
     int line;
     int column;
+    std::filesystem::path source;
+    int import_line = 0;
+    int import_column = 0;
 
     ParseError(const std::string& message, int line, int column)
         : std::runtime_error(message), line(line), column(column) {}

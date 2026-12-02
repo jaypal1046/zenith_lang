@@ -65,6 +65,7 @@ static std::string inferMathBinaryResult(const std::string& left_type, const std
 static std::string inferGeneratedExpressionType(const ExprNode* expr) {
     if (!expr) return "";
     if (auto* id = dynamic_cast<const IdentifierNode*>(expr)) return id->type_hint;
+    if (auto* unary = dynamic_cast<const UnaryExprNode*>(expr)) return unary->type_hint;
     if (auto* str = dynamic_cast<const StringLiteralNode*>(expr)) return "String";
     if (auto* num = dynamic_cast<const NumberLiteralNode*>(expr)) return num->is_float ? "Float" : "Int";
     if (dynamic_cast<const BoolLiteralNode*>(expr)) return "Bool";
@@ -135,6 +136,12 @@ std::string CodeGenerator::generateExpression(ExprNode* expr) {
         return "zenith::await_val(" + generateExpression(await_expr->expression.get()) + ")";
     }
     if (auto* unary = dynamic_cast<UnaryExprNode*>(expr)) {
+        if (unary->op == "!!") {
+            return "([](auto&& value) -> decltype(auto) { "
+                   "if (!value.has_value()) throw std::runtime_error(\"Null assertion failed: value is null\"); "
+                   "return std::forward<decltype(value)>(value).value(); }(" +
+                   generateExpression(unary->expression.get()) + "))";
+        }
         return unary->op + generateExpression(unary->expression.get());
     }
     if (auto* id = dynamic_cast<IdentifierNode*>(expr)) {

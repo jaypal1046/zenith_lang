@@ -6,6 +6,7 @@
 
 // Forward declaration
 static void populateTypeNode(TypeNode* type_node, const std::string& type_str);
+static std::string fullTypeName(const TypeNode& type);
 
 // Type inference helper implementations
 std::string SemanticAnalyzer::inferAndValidateVarDecl(VarDeclNode* var_decl) {
@@ -26,7 +27,11 @@ std::string SemanticAnalyzer::inferAndValidateVarDecl(VarDeclNode* var_decl) {
             std::string checked_type = typeCheckExpression(var_decl->initializer.get(), init_type);
             if (!checked_type.empty()) init_type = checked_type;
             
-            if (init_type.empty()) {
+            if (init_type == "Null") {
+                error("Cannot infer the type of null. Declare a nullable type such as 'Int?' before the name.",
+                      var_decl->initializer.get());
+                expected_type = "Void";
+            } else if (init_type.empty()) {
                 error("Type Inference Error: Cannot infer type for variable '" + 
                       var_decl->var_name + "'", var_decl);
                 expected_type = "Void";
@@ -39,17 +44,7 @@ std::string SemanticAnalyzer::inferAndValidateVarDecl(VarDeclNode* var_decl) {
         }
     } else {
         // Explicit type - validate against initializer if present
-        expected_type = var_decl->type->type_name;
-        
-        // Add generic parameters to type string
-        if (!var_decl->type->generics.empty()) {
-            expected_type += "<";
-            for (size_t i = 0; i < var_decl->type->generics.size(); ++i) {
-                expected_type += var_decl->type->generics[i]->type_name;
-                if (i < var_decl->type->generics.size() - 1) expected_type += ",";
-            }
-            expected_type += ">";
-        }
+        expected_type = fullTypeName(*var_decl->type);
         
         if (var_decl->initializer) {
             std::string init_type = typeCheckExpression(var_decl->initializer.get(), expected_type);
@@ -230,7 +225,7 @@ static std::string buildFunctionTypeString(const FunctionNode* function) {
     for (const auto& parameter : function->parameters) {
         parameter_types.push_back(fullTypeName(*parameter->type));
     }
-    return buildFunctionTypeString(function->return_type->type_name, parameter_types);
+    return buildFunctionTypeString(fullTypeName(*function->return_type), parameter_types);
 }
 
 static void populateTypeNode(TypeNode* type_node, const std::string& type_str) {
@@ -552,6 +547,20 @@ static const BuiltinMethodSignature* lookupBuiltinSceneMethod(const std::string&
         {"assetDatabaseJson", {"String", {}}},
         {"bakeAssetMetadata", {"Bool", {"String"}}},
         {"spawnSprite", {"EntityId", {"String", "Float", "Float", "Float", "Float", "String"}}},
+        {"setWind", {"Void", {"String", "Float", "Float"}}},
+        {"getWindX", {"Float", {}}},
+        {"getWindY", {"Float", {}}},
+        {"setAir", {"Void", {"String", "Float", "Float"}}},
+        {"getAirDensity", {"Float", {}}},
+        {"setSun", {"Void", {"String", "Float", "Bool"}}},
+        {"getSunLight", {"Float", {}}},
+        {"spawnLight", {"Void", {"String", "String", "Float", "Float", "Float", "String"}}},
+        {"spawnWater", {"Void", {"String", "String", "Float", "Float", "Float", "Float"}}},
+        {"splashWater", {"Void", {"Float", "Float"}}},
+        {"spawnTree", {"Void", {"String", "String", "Float", "Float", "Float"}}},
+        {"spawnGrass", {"Void", {"String", "String", "Float", "Float", "Float", "Float"}}},
+        {"setGrassGrowth", {"Void", {"Float", "Float"}}},
+        {"trampleGrass", {"Void", {"Float", "Float", "Float"}}},
         {"spawnTexturedSprite", {"EntityId", {"String", "String", "Float", "Float", "Float", "Float", "String"}}},
         {"spawnTexturedSpriteHandle", {"EntityId", {"String", "TextureHandleView", "Float", "Float", "Float", "Float", "String"}}},
         {"spawnCamera2D", {"EntityId", {"String", "Float", "Float", "Float", "Bool"}}},
@@ -1210,6 +1219,20 @@ static void defineBuiltinSceneMethods(SymbolTable* scope) {
         {"assetDatabaseJson", {"String", {}}},
         {"bakeAssetMetadata", {"Bool", {"String"}}},
         {"spawnSprite", {"EntityId", {"String", "Float", "Float", "Float", "Float", "String"}}},
+        {"setWind", {"Void", {"String", "Float", "Float"}}},
+        {"getWindX", {"Float", {}}},
+        {"getWindY", {"Float", {}}},
+        {"setAir", {"Void", {"String", "Float", "Float"}}},
+        {"getAirDensity", {"Float", {}}},
+        {"setSun", {"Void", {"String", "Float", "Bool"}}},
+        {"getSunLight", {"Float", {}}},
+        {"spawnLight", {"Void", {"String", "String", "Float", "Float", "Float", "String"}}},
+        {"spawnWater", {"Void", {"String", "String", "Float", "Float", "Float", "Float"}}},
+        {"splashWater", {"Void", {"Float", "Float"}}},
+        {"spawnTree", {"Void", {"String", "String", "Float", "Float", "Float"}}},
+        {"spawnGrass", {"Void", {"String", "String", "Float", "Float", "Float", "Float"}}},
+        {"setGrassGrowth", {"Void", {"Float", "Float"}}},
+        {"trampleGrass", {"Void", {"Float", "Float", "Float"}}},
         {"spawnTexturedSprite", {"EntityId", {"String", "String", "Float", "Float", "Float", "Float", "String"}}},
         {"spawnTexturedSpriteHandle", {"EntityId", {"String", "TextureHandleView", "Float", "Float", "Float", "Float", "String"}}},
         {"spawnCamera2D", {"EntityId", {"String", "Float", "Float", "Float", "Bool"}}},
@@ -1563,6 +1586,16 @@ void SemanticAnalyzer::analyzeStatement(ASTNode* stmt) {
 
 std::string SemanticAnalyzer::typeCheckExpression(ExprNode* expr, const std::string& expected_type) {
     if (auto* unary = dynamic_cast<UnaryExprNode*>(expr)) {
+        if (unary->op == "!!") {
+            const auto type = typeCheckExpression(unary->expression.get());
+            if (wasm_target) error("Null assertion '!!' requires the Desktop or Web target", unary);
+            if (type.rfind("Option<", 0) != 0 || type.back() != '>' || type == "Option<Void>") {
+                error("Null assertion '!!' requires a nullable value such as 'Int?', got '" + type + "'", unary);
+                return "";
+            }
+            unary->type_hint = type.substr(7, type.size() - 8);
+            return unary->type_hint;
+        }
         if (unary->op == "!") {
             std::string inner_type = typeCheckExpression(unary->expression.get(), "Bool");
             if (inner_type != "Bool") {
@@ -1790,7 +1823,7 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
         if (binary->op == "??") {
             const auto left = typeCheckExpression(binary->left.get());
             if (left.rfind("Option<", 0) != 0 || left == "Option<Void>") {
-                error("Null fallback requires a typed Option<T> on the left", binary);
+                error("Null fallback requires a nullable value such as 'Int?' on the left", binary);
                 return "";
             }
             const auto value = left.substr(7, left.size() - 8);
@@ -1829,6 +1862,18 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
             return type_l;
         }
         
+        if (binary->op == "==" || binary->op == "!=") {
+            const bool left_is_null = dynamic_cast<NullLiteralNode*>(binary->left.get()) != nullptr;
+            const bool right_is_null = dynamic_cast<NullLiteralNode*>(binary->right.get()) != nullptr;
+            if (left_is_null || right_is_null) {
+                if (wasm_target) error("Nullable comparisons require the Desktop or Web target", binary);
+                const auto type = typeCheckExpression(left_is_null ? binary->right.get() : binary->left.get());
+                if (type.rfind("Option<", 0) != 0 || type.back() != '>' || type == "Option<Void>") {
+                    error("Comparison with null requires a nullable value such as 'Int?'", binary);
+                }
+                return "Bool";
+            }
+        }
         std::string type_l = typeCheckExpression(binary->left.get(), expected_type);
         std::string type_r = typeCheckExpression(binary->right.get(), expected_type);
         
@@ -2018,12 +2063,12 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
             ClassDeclNode* class_decl = classes[obj_type];
             for (const auto& arg : class_decl->primary_constructor_args) {
                 if (arg->var_name == prop->property_name) {
-                    return arg->type->type_name;
+                    return fullTypeName(*arg->type);
                 }
             }
             for (const auto& field : class_decl->fields) {
                 if (field->var_name == prop->property_name) {
-                    return field->type->type_name;
+                    return fullTypeName(*field->type);
                 }
             }
             if (classImplementsInterface(class_decl, "Scene")) {
@@ -2074,9 +2119,9 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
                         }
                     }
                     if (method->is_async) {
-                        return "Future<" + method->return_type->type_name + ">";
+                        return "Future<" + fullTypeName(*method->return_type) + ">";
                     }
-                    return method->return_type->type_name;
+                    return fullTypeName(*method->return_type);
                 }
             }
             for (const auto& iface_name : class_decl->implemented_interfaces) {
@@ -2100,9 +2145,9 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
                             }
                         }
                         if (method->is_async) {
-                            return "Future<" + method->return_type->type_name + ">";
+                            return "Future<" + fullTypeName(*method->return_type) + ">";
                         }
-                        return method->return_type->type_name;
+                        return fullTypeName(*method->return_type);
                     }
                 }
             }
@@ -2147,9 +2192,9 @@ error("Type Error: Unary negation operator '-' requires operand of numeric type 
                         }
                     }
                     if (method->is_async) {
-                        return "Future<" + method->return_type->type_name + ">";
+                        return "Future<" + fullTypeName(*method->return_type) + ">";
                     }
-                    return method->return_type->type_name;
+                    return fullTypeName(*method->return_type);
                 }
             }
             if (obj_type == "Scene") {
@@ -2383,19 +2428,10 @@ bool SemanticAnalyzer::analyze(ProgramNode* program) {
                         error("Type Inference Error: Field '" + field->var_name + "' declared with 'let' must have an initializer.", field.get());
                         expected_type = "Void";
                     } else {
-                        std::string init_type = typeCheckExpression(field->initializer.get());
-                        populateTypeNode(field->type.get(), init_type);
-                        expected_type = init_type;
+                        expected_type = inferAndValidateVarDecl(field.get());
                     }
                 } else {
-                    if (!field->type->generics.empty()) {
-                        expected_type += "<";
-                        for (size_t i = 0; i < field->type->generics.size(); ++i) {
-                            expected_type += field->type->generics[i]->type_name;
-                            if (i < field->type->generics.size() - 1) expected_type += ",";
-                        }
-                        expected_type += ">";
-                    }
+                    expected_type = fullTypeName(*field->type);
                     if (field->initializer) {
                         std::string init_type = typeCheckExpression(field->initializer.get(), expected_type);
                         if (!isAssignable(init_type, expected_type)) {

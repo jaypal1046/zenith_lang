@@ -70,7 +70,7 @@ class GameplayInputSample() {
         }
     }
 
-    Void draw(canvas: Canvas) {
+    Void draw(Canvas canvas) {
         String axis_text = "Axis X: ";
         axis_text = axis_text + axis_x;
         axis_text = axis_text + ", Axis Y: ";

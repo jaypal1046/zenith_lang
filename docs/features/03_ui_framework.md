@@ -32,7 +32,7 @@ import std.io;
 class HUDScene() implements Scene {
     String currentText = "Sensors detect energy anomaly ahead.";
 
-    Void onDraw(canvas: Canvas, alpha: Float) {
+    Void onDraw(Canvas canvas, Float alpha) {
         Float screenW = canvas.mediaWidth();
         Float screenH = canvas.mediaHeight();
 

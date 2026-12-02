@@ -140,11 +140,13 @@ class CliWorkflowTests(unittest.TestCase):
         self.run_cli("build", "lib/main.zen", "-d", "web", "--output-dir", "build/custom output",
                      cwd=project, expected="HTML output")
         output = project / "build/custom output"
-        self.assertEqual((output / "assets/test.txt").read_text(encoding="utf-8"), "shared asset")
+        (project / "assets/test.txt").write_text("updated shared asset", encoding="utf-8")
+        self.run_cli("build", "-d", "web", "--output-dir", "build/custom output", cwd=project)
+        self.assertEqual((output / "assets/test.txt").read_text(encoding="utf-8"), "updated shared asset")
         manifest = json.loads((output / "platform/manifest.webmanifest").read_text(encoding="utf-8"))
         self.assertTrue((output / "platform" / manifest["icons"][0]["src"]).is_file())
         script = output / "check.mjs"
-        script.write_text("""import assert from 'node:assert/strict';
+        script.write_text(r"""import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInThisContext } from 'node:vm';
 const listeners = new Map();
@@ -160,7 +162,7 @@ globalThis.window = {
 globalThis.document = { addEventListener() {} };
 globalThis.CustomEvent = class { constructor(type, {detail}) { this.type = type; this.detail = detail; } };
 const html = readFileSync('index.html', 'utf8');
-assert.ok(html.indexOf('name="theme-color"') < html.indexOf('</head>'));
+assert.match(html.split('</head>')[0], /name="theme-color"/);
 for (const [, src, body] of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
     runInThisContext(src ? readFileSync(src, 'utf8') : body);
 }
@@ -211,6 +213,32 @@ assert.deepEqual(events, [{name: 'app:startup', payload: ''}, {name: 'level_comp
         self.assertTrue((project / "build/main_wasm.html").is_file())
         self.run_cli("test", cwd=project, expected="snapshot_ok=1")
 
+    def test_run_reports_source_locations_and_recovers(self):
+        project = self.workspace / "run project"
+        lib = project / "lib"
+        lib.mkdir(parents=True)
+        entry = lib / "main.zen"
+        imported = lib / "game rules.zen"
+        source = 'import "game rules.zen";\n' + HELLO
+        valid_import = "Int score() { return 1; }\n"
+        entry.write_text(source, encoding="utf-8")
+        imported.write_text(valid_import, encoding="utf-8")
+        self.run_cli("run", cwd=project, expected="PROJECT_EXECUTED")
+
+        entry.write_text("\nVoid main( {\n", encoding="utf-8")
+        failure = self.run_cli("run", cwd=project, status=1, expected="main.zen:2:12: Parser Error:")
+        self.assertNotIn("PROJECT_EXECUTED", failure)
+        entry.write_text(source, encoding="utf-8")
+        imported.write_text("\n\nVoid broken( {\n", encoding="utf-8")
+        failure = self.run_cli(
+            "run", cwd=project, status=1, expected=f"{imported}:3:14: Parser Error:",
+        )
+        self.assertNotIn("PROJECT_EXECUTED", failure)
+
+        imported.write_text(valid_import, encoding="utf-8")
+        entry.write_text(source.replace("PROJECT_EXECUTED", "PROJECT_REPAIRED"), encoding="utf-8")
+        self.run_cli("run", cwd=project, expected="PROJECT_REPAIRED")
+
     def test_lsp_resolves_starter_imports_and_recovers_from_errors(self):
         self.run_cli("create", "starter scene")
         project = self.workspace / "starter scene"
@@ -250,6 +278,37 @@ assert.deepEqual(events, [{name: 'app:startup', payload: ''}, {name: 'level_comp
         self.assertEqual(len(bad_syntax), 1)
         self.assertEqual(last, [])
 
+    def test_lsp_nullable_signature_and_diagnostics(self):
+        uri = (self.workspace / "main.zen").as_uri()
+        valid = "Int read(Int? value = null) { return value!!; }"
+        invalid = "Int read(Int value) { return value!!; }"
+        document = {"uri": uri, "languageId": "zenith", "version": 1, "text": valid}
+        messages = [
+            {"method": "textDocument/didOpen", "params": {"textDocument": document}},
+            {"id": 1, "method": "textDocument/hover",
+             "params": {"textDocument": {"uri": uri}, "position": {"line": 0, "character": 6}}},
+            {"method": "textDocument/didChange",
+             "params": {"textDocument": {"uri": uri, "version": 2}, "contentChanges": [{"text": invalid}]}},
+        ]
+        requests = []
+        for message in messages:
+            body = json.dumps({"jsonrpc": "2.0", **message}).encode()
+            requests.append(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+        result = subprocess.run([str(ZENITH), "lsp"], cwd=self.workspace, input=b"".join(requests),
+                                capture_output=True, timeout=30, check=True)
+        stream = io.BytesIO(result.stdout)
+        responses = []
+        for _ in messages:
+            length = int(stream.readline().decode().removeprefix("Content-Length: ").strip())
+            self.assertEqual(stream.readline(), b"\r\n")
+            responses.append(json.loads(stream.read(length)))
+        valid_report, hover, invalid_report = responses
+        self.assertEqual(valid_report["params"]["diagnostics"], [])
+        self.assertIn("read(Int? value = ...)", hover["result"]["contents"]["value"])
+        diagnostic = invalid_report["params"]["diagnostics"][0]
+        self.assertIn("requires a nullable value", diagnostic["message"])
+        self.assertEqual(diagnostic["range"]["start"]["character"], invalid.index("!!"))
+
     def test_standalone_and_package(self):
         source = self.workspace / "stand alone & sample.zen"
         source.write_text(HELLO, encoding="utf-8")
@@ -260,6 +319,62 @@ assert.deepEqual(events, [{name: 'app:startup', payload: ''}, {name: 'level_comp
         package = self.workspace / "package"
         self.run_cli("create", package.name, "--template", "package", expected="zenith test lib/main.zen")
         self.assertTrue((package / "lib/main.zen").is_file())
+
+    def test_desktop_nullable_values_and_argument_rules(self):
+        source = self.workspace / "nullable.zen"
+        shutil.copyfile(ROOT / "tests/language_tests/nullable_values.zen", source)
+        output = self.run_cli("run", source.name, expected="nullable results: 0,7,7")
+        self.assertEqual(output.count("fallback called"), 3, output)
+        for expected in ("asserted score: 0", "nullable list absent", "explicit null: 7"):
+            self.assertIn(expected, output)
+
+        formatted = self.run_cli("format", source.name, expected="Int requireValue(Int? value)")
+        self.assertIn("return value!!;", formatted)
+        self.assertIn("List<Int>? items = null;", formatted)
+        source.write_text(formatted, encoding="utf-8")
+        self.run_cli(str(source), "-o", "formatted.cpp")
+        self.run_cli(str(source), "-target", "wasm", status=1, expected="requires the Desktop or Web target")
+
+        for invalid, error in (
+            ("Void f(Int? value) {} Void main() { f(); }", "expects 1 arguments, got 0"),
+            ("Void f(Int value = null) {}", "Cannot assign type 'Null'"),
+            ("Int f(Int value) { return value!!; }", "requires a nullable value"),
+            ("Void main() { let value = null; }", "Cannot infer the type of null"),
+        ):
+            with self.subTest(invalid=invalid):
+                source.write_text(invalid, encoding="utf-8")
+                self.run_cli(str(source), status=1, expected=error)
+
+        source.write_text("Int main() { Int? value = null; return value!!; }", encoding="utf-8")
+        result = subprocess.run([str(ZENITH), "run", source.name], cwd=self.workspace,
+                                capture_output=True, text=True, timeout=90)
+        self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Null assertion failed: value is null", result.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed to run generated JavaScript")
+    def test_web_nullable_assertions_and_fallbacks(self):
+        source = self.workspace / "nullable.zen"
+        source.write_text("""
+Int requireValue(Int? value) { return value!!; }
+Int read(Int? value = null) { return value ?? 7; }
+Bool isAbsent(Int? value) { return value == null; }
+Bool requireFlag(Bool? flag) { return flag!!; }
+""", encoding="utf-8")
+        self.run_cli(str(source), "-target", "web", "-o", "nullable.mjs")
+        script = self.workspace / "check.mjs"
+        script.write_text("""import assert from 'node:assert/strict';
+import { requireValue, read, isAbsent, requireFlag } from './nullable.mjs';
+assert.equal(read(), 7);
+assert.equal(read(0), 0);
+assert.equal(isAbsent(null), true);
+assert.equal(isAbsent(0), false);
+assert.equal(requireValue(0), 0);
+assert.equal(requireFlag(false), false);
+assert.throws(() => requireValue(null), /Null assertion failed/);
+""", encoding="utf-8")
+        result = subprocess.run(["node", str(script)], cwd=self.workspace,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_standard_input_import_is_typed(self):
         source = self.workspace / "axis.zen"

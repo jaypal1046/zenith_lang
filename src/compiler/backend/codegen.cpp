@@ -784,6 +784,8 @@ std::string CodeGenerator::generate(ProgramNode* program) {
     
     output << "#include <string>\n";
     output << "#include <optional>\n";
+    output << "#include <stdexcept>\n";
+    output << "#include <utility>\n";
     output << "#include <type_traits>\n";
     output << "#include <vector>\n";
     output << "#include <unordered_map>\n";

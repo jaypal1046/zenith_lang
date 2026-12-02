@@ -6,6 +6,7 @@
 #include "../zenith_async_tasks.h"
 #include "../zenith_aim_settings3d.h"
 #include "../zenith_world_renderer3d.h"
+#include "zenith_environment.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -448,6 +449,7 @@ public:
 
     World world;
     physics::PhysicsWorld physics;
+    EnvironmentSystem2D environment;
     std::string name = "Scene";
     std::string clearColor = "black";
     float fixedDeltaTime = 1.0f / 60.0f;
@@ -455,6 +457,7 @@ public:
     int maxFixedStepsPerFrame = 8;
     bool autoSimulatePhysics = true;
     bool autoRenderWorld2D = true;
+    bool autoRenderEnvironment2D = true;
     bool autoRenderWorld3D = false;
     bool drawEntityNames = true;
     bool debugDrawGrid2D = false;
@@ -497,6 +500,7 @@ public:
         onFrame(frameDt);
 
         if (!paused && frameDt > 0.0f) {
+            environment.update(frameDt);
             world.forEachMesh3D([frameDt](EntityId, MeshRenderer3D& mesh) {
                 if (mesh.animator) mesh.animator->update(frameDt);
             });
@@ -2523,6 +2527,62 @@ public:
         }
 
         return entity;
+    }
+
+    void setWind(std::string type, float speed = -1.0f, float angleDeg = 0.0f) {
+        environment.setWind(type, speed, angleDeg);
+    }
+
+    float getWindX() const {
+        return environment.wind.currentX();
+    }
+
+    float getWindY() const {
+        return environment.wind.currentY();
+    }
+
+    void setAir(std::string type, float density = -1.0f, float intensity = -1.0f) {
+        environment.setAir(type, density, intensity);
+    }
+
+    float getAirDensity() const {
+        return environment.air.density;
+    }
+
+    void setSun(std::string preset, float timeOfDay = -1.0f, bool autoCycle = false) {
+        environment.setSun(preset, timeOfDay, autoCycle);
+    }
+
+    float getSunLight() const {
+        return environment.sun.ambientLight;
+    }
+
+    void spawnLight(std::string name, std::string type, float x, float y, float radius, std::string color) {
+        environment.addLight(name, type, x, y, radius, color);
+    }
+
+    void spawnWater(std::string name, std::string type, float x, float y, float width, float height) {
+        environment.addWater(name, type, x, y, width, height);
+    }
+
+    void splashWater(float x, float force) {
+        environment.splashWater(x, force);
+    }
+
+    void spawnTree(std::string name, std::string type, float x, float y, float scale) {
+        environment.addTree(name, type, x, y, scale);
+    }
+
+    void spawnGrass(std::string name, std::string type, float x, float y, float width, float density) {
+        environment.addGrass(name, type, x, y, width, density);
+    }
+
+    void setGrassGrowth(float growth, float growRate) {
+        environment.setGrassGrowth(growth, growRate);
+    }
+
+    void trampleGrass(float x, float y, float radius) {
+        environment.trampleGrass(x, y, radius);
     }
 
     EntityId spawnTilemap2D(std::string name, float x, float y, int columns, int rows, float tileWidth, float tileHeight, std::string defaultColor) {
@@ -5688,6 +5748,7 @@ private:
         resource::ResourceManager& resources = resource::ResourceManager::getInstance();
         mesh.meshHandle = resources.loadMeshHandle(meshPath);
         mesh.mesh = resources.loadMesh(mesh.meshHandle);
+        if (mesh.mesh && mesh.mesh->rig) mesh.animator.emplace(mesh.mesh->rig);
     }
 
     void assignMeshBinding(MeshRenderer3D& mesh, const MeshHandleView& meshHandle) {
@@ -5701,6 +5762,7 @@ private:
         resource::ResourceManager& resources = resource::ResourceManager::getInstance();
         mesh.meshHandle = resources.loadMeshHandle(requested);
         mesh.mesh = resources.loadMesh(mesh.meshHandle);
+        if (mesh.mesh && mesh.mesh->rig) mesh.animator.emplace(mesh.mesh->rig);
     }
 
     void assignShaderBinding(MeshRenderer3D& mesh, const std::string& shaderPath) {

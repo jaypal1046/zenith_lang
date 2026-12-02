@@ -95,20 +95,17 @@ impl RunProfile {
                 .into());
             }
         }
-        let cwd = self.working_dir.as_deref().unwrap_or(root);
-        if self.target == Target::Desktop && !cwd.is_dir() {
-            return Err(format!(
-                "The run working directory does not exist: {}",
-                cwd.display()
-            )
-            .into());
+        if self.target == Target::Desktop {
+            let cwd = self.working_dir.as_deref().unwrap_or(root);
+            if !cwd.is_dir() {
+                return Err(format!(
+                    "The run working directory does not exist: {}",
+                    cwd.display()
+                )
+                .into());
+            }
+            self.argv()?;
         }
-        if self.target == Target::Web && !self.arguments.trim().is_empty() {
-            return Err(
-                "Program arguments apply to the desktop target. Clear them for web.".into(),
-            );
-        }
-        self.argv()?;
         Ok(())
     }
 

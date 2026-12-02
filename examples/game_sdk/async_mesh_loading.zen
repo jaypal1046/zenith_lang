@@ -19,7 +19,7 @@ class AsyncMeshSDKScene() implements Scene {
         Int id = loadMeshAsync("examples/assets/sdk/triangle.obj", "onLoaded", "onError", 1048576, 5000);
     }
 
-    Void onLoaded(path: String) {
+    Void onLoaded(String path) {
         MeshHandleView mesh = loadMesh(path);
         loadedPath = path;
         loaded = mesh.loaded;
@@ -29,7 +29,7 @@ class AsyncMeshSDKScene() implements Scene {
         requestGameExit();
     }
 
-    Void onError(message: String) {
+    Void onError(String message) {
         error = message;
         failures = failures + 1;
         println(message);

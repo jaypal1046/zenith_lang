@@ -9,6 +9,9 @@ namespace zenith {
 namespace animation3d {
 using physics::Vec3;
 
+inline constexpr size_t maxBones = 256;
+inline constexpr size_t maxRecords = 1000000;
+
 struct Rotation {
     float w = 1.0f;
     Vec3 axis;
@@ -76,7 +79,7 @@ inline std::shared_ptr<const Rig> load(std::istream& input, const MeshData& geom
         return std::fabs(v.x) <= 1000000 && std::fabs(v.y) <= 1000000 && std::fabs(v.z) <= 1000000;
     };
     while (std::getline(input, line)) {
-        if (++lineNumber > 100000 || line.size() > 1024) return fail("animation file exceeds limits");
+        if (++lineNumber > maxRecords || line.size() > 1024) return fail("animation file exceeds limits");
         auto comment = line.find('#');
         if (comment != std::string::npos) line.erase(comment);
         std::istringstream record(line);
@@ -86,7 +89,7 @@ inline std::shared_ptr<const Rig> load(std::istream& input, const MeshData& geom
             int parent;
             Vec3 bind;
             if (!(record >> parent >> bind.x >> bind.y >> bind.z) || !valid(bind) ||
-                rig->bones.size() >= 128 || (rig->bones.empty() ? parent != -1 : parent < 0) ||
+                rig->bones.size() >= maxBones || (rig->bones.empty() ? parent != -1 : parent < 0) ||
                 parent >= static_cast<int>(rig->bones.size())) return fail("invalid bone or parent index");
             std::string name;
             if (record >> name && std::any_of(rig->bones.begin(), rig->bones.end(), [&](const Bone& bone) {

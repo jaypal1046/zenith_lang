@@ -3,6 +3,7 @@
 
 #include "zenith/common/zenith_common.h"
 #include "../zenith_mesh_data.h"
+#include "zenith_character_model.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -73,6 +74,7 @@ public:
 class MeshAsset {
 public:
     MeshData geometry;
+    std::shared_ptr<const animation3d::Rig> rig;
     std::string path;
     int vertexCount = 0;
     int triangleCount = 0;
@@ -731,7 +733,7 @@ inline AssetType guessAssetTypeFromPath(const std::string& path) {
     if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac") {
         return AssetType::Audio;
     }
-    if (extension == ".obj" || extension == ".fbx" || extension == ".gltf" || extension == ".glb" || extension == ".dae" || extension == ".mesh") {
+    if (extension == ".obj" || extension == ".zmodel" || extension == ".fbx" || extension == ".gltf" || extension == ".glb" || extension == ".dae" || extension == ".mesh") {
         return AssetType::Mesh;
     }
     if (extension == ".shader" || extension == ".vert" || extension == ".frag" || extension == ".glsl" || extension == ".hlsl") {
@@ -1739,9 +1741,16 @@ public:
         ImportedAssetMetadata& metadata = ensureMetadataRecord(normalizedPath, AssetType::Mesh);
         auto mesh = std::make_shared<MeshAsset>(normalizedPath);
         const bool isObj = assetLowercase(std::filesystem::path(normalizedPath).extension().string()) == ".obj";
-        if (isObj) {
+        const bool isCharacter = character_model::isPackage(std::filesystem::u8path(normalizedPath));
+        if (isObj || isCharacter) {
             std::string error;
-            if (!loadObjMesh(normalizedPath, mesh->geometry, error)) {
+            if (isCharacter) {
+                mesh->rig = character_model::load(normalizedPath, error);
+                if (mesh->rig) mesh->geometry = mesh->rig->bindMesh;
+            } else {
+                loadObjMesh(normalizedPath, mesh->geometry, error);
+            }
+            if (mesh->geometry.vertices.empty()) {
                 std::cerr << "[Resource] " << error << std::endl;
                 copyHandle(meshHandles, normalizedPath, AssetType::Mesh, false);
                 return nullptr;
@@ -1749,9 +1758,16 @@ public:
             mesh->vertexCount = static_cast<int>(mesh->geometry.vertices.size());
             mesh->triangleCount = mesh->vertexCount / 3;
         }
-        const size_t memoryBytes = isObj ? mesh->geometry.vertices.size() * sizeof(MeshVertex) : metadata.estimatedMemoryBytes > 0
+        size_t memoryBytes = isObj || isCharacter ? mesh->geometry.vertices.size() * sizeof(MeshVertex) : metadata.estimatedMemoryBytes > 0
             ? metadata.estimatedMemoryBytes
             : estimateAssetMemoryBytes(AssetType::Mesh, metadata.sourceBytes);
+        if (mesh->rig) {
+            memoryBytes += mesh->rig->bindMesh.vertices.size() * sizeof(MeshVertex) +
+                           mesh->rig->bones.size() * sizeof(animation3d::Bone) +
+                           mesh->rig->weights.size() * sizeof(mesh->rig->weights.front());
+            for (const auto& clip : mesh->rig->clips)
+                for (const auto& track : clip.tracks) memoryBytes += track.size() * sizeof(animation3d::Key);
+        }
         if (!canFitBudget(AssetType::Mesh, normalizedPath, memoryBytes)) {
             warnBudgetExceeded(AssetType::Mesh, normalizedPath, memoryBytes);
             copyHandle(meshHandles, normalizedPath, AssetType::Mesh, false);

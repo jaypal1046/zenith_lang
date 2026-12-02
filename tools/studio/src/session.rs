@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     Code,
-    Game,
+    Scene,
     Rig,
     Split,
 }
@@ -13,12 +13,11 @@ pub enum Layout {
 pub struct WorkspaceSession {
     pub sidebar_width: Option<i32>,
     pub split_width: Option<i32>,
-    pub game_height: Option<i32>,
+    pub scene_height: Option<i32>,
     pub output_height: Option<i32>,
     pub output_visible: Option<bool>,
     pub layout: Option<Layout>,
     pub explorer_visible: Option<bool>,
-    pub scene_visible: Option<bool>,
     pub open_tabs: Vec<PathBuf>,
     pub active_tab: Option<PathBuf>,
 }
@@ -98,16 +97,15 @@ pub fn load_session_from_file(file: &Path) -> WorkspaceSession {
         match key.trim() {
             "sidebar_width" => session.sidebar_width = val.trim().parse().ok(),
             "split_width" => session.split_width = val.trim().parse().ok(),
-            "game_height" => session.game_height = val.trim().parse().ok(),
+            "scene_height" | "game_height" => session.scene_height = val.trim().parse().ok(),
             "output_height" => session.output_height = val.trim().parse().ok(),
             "output_visible" => session.output_visible = val.trim().parse().ok(),
             "explorer_visible" => session.explorer_visible = val.trim().parse().ok(),
-            "scene_visible" => session.scene_visible = val.trim().parse().ok(),
             "layout" => {
                 session.layout = match val.trim() {
                     "code" => Some(Layout::Code),
-                    "game" => Some(Layout::Game),
-                    "rig" => Some(Layout::Rig),
+                    "scene" => Some(Layout::Scene),
+                    "rig" | "game" => Some(Layout::Rig),
                     "split" => Some(Layout::Split),
                     _ => None,
                 }
@@ -141,8 +139,8 @@ pub fn save_session_to_file(file: &Path, session: &WorkspaceSession) {
     if let Some(v) = session.split_width {
         lines.push(format!("split_width={v}"));
     }
-    if let Some(v) = session.game_height {
-        lines.push(format!("game_height={v}"));
+    if let Some(v) = session.scene_height {
+        lines.push(format!("scene_height={v}"));
     }
     if let Some(v) = session.output_height {
         lines.push(format!("output_height={v}"));
@@ -153,13 +151,10 @@ pub fn save_session_to_file(file: &Path, session: &WorkspaceSession) {
     if let Some(v) = session.explorer_visible {
         lines.push(format!("explorer_visible={v}"));
     }
-    if let Some(v) = session.scene_visible {
-        lines.push(format!("scene_visible={v}"));
-    }
     if let Some(layout) = session.layout {
         let value = match layout {
             Layout::Code => "code",
-            Layout::Game => "game",
+            Layout::Scene => "scene",
             Layout::Rig => "rig",
             Layout::Split => "split",
         };
@@ -194,12 +189,11 @@ mod tests {
         let original = WorkspaceSession {
             sidebar_width: Some(240),
             split_width: Some(520),
-            game_height: Some(300),
+            scene_height: Some(300),
             output_height: Some(180),
             output_visible: Some(true),
             layout: Some(Layout::Split),
             explorer_visible: Some(false),
-            scene_visible: Some(true),
             open_tabs: vec![tab.clone()],
             active_tab: Some(tab),
         };

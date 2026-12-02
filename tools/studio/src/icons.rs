@@ -4,7 +4,6 @@ use windows_sys::Win32::Graphics::Gdi::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Icon {
     Code,
-    Game,
     Rig,
     Split,
     Hierarchy,
@@ -61,15 +60,6 @@ pub unsafe fn draw_icon(dc: HDC, icon: Icon, cx: i32, cy: i32, size: i32, color:
             line(cx + 2, cy - 4, cx + 6, cy);
             line(cx + 6, cy, cx + 2, cy + 4);
             line(cx + 1, cy - 4, cx - 1, cy + 5);
-        }
-        Icon::Game => {
-            // Gamepad outline + d-pad + buttons
-            RoundRect(dc, cx - 7, cy - 4, cx + 8, cy + 5, 4, 4);
-            line(cx - 4, cy - 2, cx - 4, cy + 3);
-            line(cx - 6, cy, cx - 1, cy);
-            SetPixel(dc, cx + 4, cy - 1, color);
-            SetPixel(dc, cx + 3, cy + 1, color);
-            SetPixel(dc, cx + 5, cy + 1, color);
         }
         Icon::Rig => {
             // 3D diamond / rig bone nodes

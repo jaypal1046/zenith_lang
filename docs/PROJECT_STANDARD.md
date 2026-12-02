@@ -32,11 +32,26 @@ Use `onLoad()` to initialize entities, cameras, and assets. Read input in `onFra
 | `lib/scenes/` | Scene files, starting with `starter_scene.zen`. |
 | `lib/game/` | Shared game rules, starting with `movement.zen`. Add a file when the rule has a clear responsibility or needs independent tests. |
 | `assets/` | Runtime resources. Use project-relative asset paths and portable file names with matching case. |
+| `windows/` | Executable icon and metadata, application manifest, native integration code, and MinGW dependency arguments. |
+| `web/` | Browser head markup, web app manifest, icons, and JavaScript integration code. |
 | `tests/` | Test fixtures and the sample native gameplay harness. Add tests for the project's shared rules and for target-specific behavior as needed. |
 | `README.md` | Setup, controls, and commands for a developer opening the project. |
 | `build/` | Generated output from CLI and Studio. Studio replaces its development output in `build/dev/` and writes release output to `build/release/`. |
 
 `zenith create my_game` adds build files for Windows, Linux, macOS, Android, iOS, and Web. In Studio, clear any platforms you want to omit in **New Zenith Project**. In the CLI, use `zenith create my_game --platforms windows,web`. Zenith records the selection in `zenith.yaml`. The build or run command selects the current build target independently.
+
+## Windows and Web integrations
+
+To publish an event from the shared game code, import `std.platform` and call
+`emitPlatformEvent("level_completed", "1")`. The second argument is a string payload.
+
+On Windows, handle events in `windows/src/integrations.cpp`. Add compatible libraries to
+`windows/compiler.rsp` and put runtime DLLs under `windows/dlls/`. Edit `windows/resources.rc`
+and `windows/assets/app.ico` to brand the executable.
+
+On Web, add SDK script tags to `web/head.html` and listen for `zenith:platform` in
+`web/public/integrations.js`. The build publishes `web/public/` under `platform/`, including
+the web app manifest and favicon. Both adapters receive `app:startup`.
 
 ## Platform contract
 

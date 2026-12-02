@@ -1,6 +1,7 @@
 #ifndef ZENITH_RIG_INSPECTOR_H
 #define ZENITH_RIG_INSPECTOR_H
 
+#include "zenith_character_preview3d.h"
 #include "../zenith_animation3d.h"
 #include "../zenith_camera3d.h"
 #include <iomanip>
@@ -23,6 +24,7 @@ class RigInspector3D {
     struct Marker { float x = 0, y = 0, depth = 0; bool visible = false; };
 
     std::optional<Animator> preview_;
+    std::unique_ptr<CharacterPreview3D> movement_;
     std::vector<size_t> hierarchy_;
     std::vector<int> depth_;
     size_t joint_ = 0, rowOffset_ = 0, clipIndex_ = 0;
@@ -32,13 +34,16 @@ class RigInspector3D {
     int slider_ = -1;
     Vec3 degrees_;
     Vec3 center_;
-    float radius_ = 1, ground_ = 0;
+    float radius_ = 1, ground_ = 0, modelHeight_ = 1;
     bool click_ = false, down_ = false, orbiting_ = false;
     bool playing_ = false, live_ = true, weights_ = false, dirty_ = true;
+    bool showMovement_ = false;
     std::string copyStatus_;
 
     void bind(const Animator& animator, bool live) {
         preview_.emplace(animator.rig());
+        movement_.reset();
+        showMovement_ = false;
         live_ = live;
         playing_ = weights_ = false;
         joint_ = rowOffset_ = clipIndex_ = 0;
@@ -69,6 +74,7 @@ class RigInspector3D {
         center_ = (low + high) * 0.5f;
         radius_ = std::max(0.001f, (high - low).length() * 0.5f);
         ground_ = low.y;
+        modelHeight_ = std::max(0.001f, high.y - low.y);
     }
 
     const animation3d::Clip* clip() const {
@@ -83,23 +89,57 @@ class RigInspector3D {
         dirty_ = true;
     }
 
-    void copyJoint() {
-        const auto& bone = preview_->rig()->bones[joint_];
-        const auto identifier = bone.name.empty() ? std::to_string(joint_) : bone.name;
-        copyStatus_ = "Clipboard unavailable";
-        if (!OpenClipboard(WindowFromDC(wglGetCurrentDC()))) return;
-        if (HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, identifier.size() + 1)) {
+    static bool copyText(const std::string& value) {
+        if (!OpenClipboard(WindowFromDC(wglGetCurrentDC()))) return false;
+        bool copied = false;
+        if (HGLOBAL data = GlobalAlloc(GMEM_MOVEABLE, value.size() + 1)) {
             if (auto* buffer = static_cast<char*>(GlobalLock(data))) {
-                std::copy_n(identifier.c_str(), identifier.size() + 1, buffer);
+                std::copy_n(value.c_str(), value.size() + 1, buffer);
                 GlobalUnlock(data);
                 if (EmptyClipboard() && SetClipboardData(CF_TEXT, data)) {
                     data = nullptr;
-                    copyStatus_ = "Copied " + identifier;
+                    copied = true;
                 }
             }
             if (data) GlobalFree(data);
         }
         CloseClipboard();
+        return copied;
+    }
+
+    void copyJoint() {
+        const auto& bone = preview_->rig()->bones[joint_];
+        const auto identifier = bone.name.empty() ? std::to_string(joint_) : bone.name;
+        copyStatus_ = copyText(identifier) ? "Copied " + identifier : "Clipboard unavailable";
+    }
+
+    void copyMovementSetup() {
+        const auto& movement = *movement_;
+        std::ostringstream source;
+        source << std::fixed << std::setprecision(2)
+               << "Float walkSpeed = " << movement.walkSpeed << ";\r\n"
+               << "Float runSpeed = " << movement.runSpeed << ";\r\n"
+               << "Float jumpSpeed = " << movement.jumpSpeed << ";\r\n"
+               << "Float turnResponse = " << movement.turnResponse << ";\r\n";
+        constexpr const char* variables[] = {"idleClip", "walkClip", "runClip", "airborneClip"};
+        for (size_t index = 0; index < CharacterPreview3D::StateCount; ++index) {
+            const auto* clip = movement.clip(static_cast<CharacterPreview3D::State>(index));
+            source << "String " << variables[index] << " = " << std::quoted(clip ? clip->name : "") << ";\r\n";
+        }
+        copyStatus_ = copyText(source.str()) ? "Setup copied" : "Clipboard unavailable";
+    }
+
+    void useCamera(Rect area) {
+        const bool orbitButton = Input::isMouseButtonDown(MouseButton::Right);
+        if (orbitButton && orbiting_) {
+            yaw_ = std::remainder(yaw_ - (mouseX_ - lastX_) * 0.012f, 6.2831853f);
+            pitch_ = std::clamp(pitch_ + (mouseY_ - lastY_) * 0.012f, -1.45f, 1.45f);
+        }
+        orbiting_ = orbitButton && (orbiting_ || area.contains(mouseX_, mouseY_));
+        lastX_ = mouseX_; lastY_ = mouseY_;
+        if (area.contains(mouseX_, mouseY_)) {
+            zoom_ = std::clamp(zoom_ * std::pow(0.86f, Input::getMouseWheel()), 0.42f, 4.0f);
+        }
     }
 
     static Marker project(Vec3 point, const Rect& area, const GLfloat* modelView, const GLfloat* projection) {
@@ -112,7 +152,8 @@ class RigInspector3D {
         return {px, py, -z, area.contains(px, py)};
     }
 
-    void drawModel(const Animator& animator, Rect area, int windowHeight, size_t rows) {
+    void drawModel(const Animator& animator, Rect area, int windowHeight, size_t rows,
+                   const std::unordered_map<std::string, unsigned int>* textures) {
         glPushAttrib(GL_ALL_ATTRIB_BITS);
         glViewport(area.x, windowHeight - area.y - area.h, area.w, area.h);
         glEnable(GL_SCISSOR_TEST);
@@ -123,20 +164,36 @@ class RigInspector3D {
         glDisable(GL_LIGHTING);
         glDisable(GL_TEXTURE_2D);
         glDisable(GL_CULL_FACE);
-        const float distance = radius_ * 3.5f * zoom_ * std::max(1.0f, area.h / area.w);
+        const float scale = showMovement_ ? (2 * CharacterPreview3D::capsuleHalfHeight / modelHeight_) : 1.0f;
+        const Vec3 position = showMovement_ ? movement_->position() : Vec3{};
+        const Vec3 target = showMovement_ ?
+            Vec3{position.x, (center_.y - ground_) * scale +
+                (position.y - CharacterPreview3D::capsuleHalfHeight) * 0.65f, position.z} : center_;
+        const float radius = radius_ * scale;
+        const float distance = radius * 3.5f * zoom_ * std::max(1.0f, area.h / area.w);
         const Vec3 orbit{std::sin(yaw_) * std::cos(pitch_), std::sin(pitch_), std::cos(yaw_) * std::cos(pitch_)};
-        const Vec3 eye = center_ + orbit * distance;
+        const Vec3 eye = target + orbit * distance;
         Camera3D camera;
         camera.position = {eye.x, eye.y, eye.z};
-        camera.target = {center_.x, center_.y, center_.z};
+        camera.target = {target.x, target.y, target.z};
         camera.aspectRatio = area.w / area.h;
-        camera.nearClip = radius_ * 0.02f;
-        camera.farClip = distance + radius_ * 20.0f;
+        camera.nearClip = radius * 0.02f;
+        camera.farClip = distance + std::max(32.0f, radius * 20.0f);
         Camera3D::beginCamera3D(camera);
         glPushMatrix();
-        glTranslatef(center_.x, ground_, center_.z);
-        Renderer3D::drawGrid3D(16, radius_ * 0.25f, {0.20f, 0.26f, 0.34f, 1});
+        if (showMovement_) {
+            Renderer3D::drawGrid3D(20, 1, {0.20f, 0.26f, 0.34f, 1});
+        } else {
+            glTranslatef(center_.x, ground_, center_.z);
+            Renderer3D::drawGrid3D(16, radius_ * 0.25f, {0.20f, 0.26f, 0.34f, 1});
+        }
         glPopMatrix();
+        if (showMovement_) {
+            glTranslatef(position.x, position.y - CharacterPreview3D::capsuleHalfHeight, position.z);
+            glRotatef(movement_->yaw() * 57.2957795f, 0, 1, 0);
+            glScalef(scale, scale, scale);
+            glTranslatef(-center_.x, -ground_, -center_.z);
+        }
 
         const auto& pose = animator.modelPose();
         const auto& rig = *animator.rig();
@@ -144,7 +201,7 @@ class RigInspector3D {
         glGetFloatv(GL_MODELVIEW_MATRIX, modelView);
         glGetFloatv(GL_PROJECTION_MATRIX, projection);
         size_t picked = pose.size();
-        if (click_ && area.contains(mouseX_, mouseY_)) {
+        if (!showMovement_ && click_ && area.contains(mouseX_, mouseY_)) {
             float nearest = 11 * 11, depth = std::numeric_limits<float>::infinity();
             for (size_t i = 0; i < pose.size(); ++i) {
                 const auto marker = project(pose[i].translation, area, modelView, projection);
@@ -164,17 +221,35 @@ class RigInspector3D {
             if (row >= rowOffset_ + rows) rowOffset_ = row - rows + 1;
         }
 
-        const auto& vertices = animator.geometry().vertices;
-        glBegin(GL_TRIANGLES);
-        for (size_t i = 0; i < vertices.size(); ++i) {
-            const auto& v = vertices[i];
-            const float shade = 0.55f + 0.45f * std::fabs(v.nx * 0.39f + v.ny * 0.50f + v.nz * 0.77f);
-            float influence = 0;
-            if (weights_) for (const auto& weight : rig.weights[i]) if (weight.bone == joint_) influence += weight.weight;
-            glColor3f(shade * (0.48f + 0.52f * influence), shade * (0.59f + 0.15f * influence), shade * (0.72f - 0.49f * influence));
-            glVertex3f(v.x, v.y, v.z);
+        const auto& geometry = animator.geometry();
+        if (textures && (showMovement_ || !weights_) &&
+            !geometry.parts.empty() && !geometry.parts.front().materialName.empty()) {
+            for (const auto& part : geometry.parts) {
+                const auto texture = textures->find(part.texturePath);
+                Renderer3D::drawMesh(geometry, texture == textures->end() ? 0 : texture->second,
+                    part.first, part.count, {part.color[0], part.color[1], part.color[2], 1});
+            }
+        } else {
+            const auto& vertices = geometry.vertices;
+            glBegin(GL_TRIANGLES);
+            for (size_t i = 0; i < vertices.size(); ++i) {
+                const auto& v = vertices[i];
+                const float shade = 0.55f + 0.45f * std::fabs(v.nx * 0.39f + v.ny * 0.50f + v.nz * 0.77f);
+                float influence = 0;
+                if (!showMovement_ && weights_) {
+                    for (const auto& weight : rig.weights[i])
+                        if (weight.bone == joint_) influence += weight.weight;
+                }
+                glColor3f(shade * (0.48f + 0.52f * influence), shade * (0.59f + 0.15f * influence), shade * (0.72f - 0.49f * influence));
+                glVertex3f(v.x, v.y, v.z);
+            }
+            glEnd();
         }
-        glEnd();
+        if (showMovement_) {
+            Camera3D::endCamera3D();
+            glPopAttrib();
+            return;
+        }
         glDisable(GL_DEPTH_TEST);
         auto vertex = [](Vec3 v) { glVertex3f(v.x, v.y, v.z); };
         glLineWidth(2);
@@ -211,7 +286,12 @@ public:
     void reset() { *this = RigInspector3D{}; }
 
     void update(float dt) {
-        if (!live_ && playing_ && clip()) {
+        if (showMovement_) {
+            const auto key = [](KeyCode code) { return static_cast<float>(Input::isKeyDown(code)); };
+            movement_->update(dt, key(KeyCode::D) - key(KeyCode::A), key(KeyCode::W) - key(KeyCode::S),
+                              yaw_, Input::isKeyDown(static_cast<KeyCode>(VK_SHIFT)),
+                              Input::isKeyPressed(KeyCode::Space));
+        } else if (!live_ && playing_ && clip()) {
             time_ = std::fmod(time_ + dt, clip()->duration);
             dirty_ = true;
         }
@@ -219,13 +299,14 @@ public:
 
     template <typename Canvas>
     int draw(Canvas& canvas, const Animator& liveAnimator, const std::string& modelName,
-             int width, int height, bool inGame, size_t entityCount = 1) {
+             int width, int height, bool inGame, size_t entityCount = 1,
+             const std::unordered_map<std::string, unsigned int>* textures = nullptr) {
         glPushAttrib(GL_ALL_ATTRIB_BITS);
         glDisable(GL_TEXTURE_2D);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_LIGHTING);
         glDisable(GL_SCISSOR_TEST);
-        const int step = drawPanel(canvas, liveAnimator, modelName, width, height, inGame, entityCount);
+        const int step = drawPanel(canvas, liveAnimator, modelName, width, height, inGame, entityCount, textures);
         glPopAttrib();
         return step;
     }
@@ -233,7 +314,8 @@ public:
 private:
     template <typename Canvas>
     int drawPanel(Canvas& canvas, const Animator& liveAnimator, const std::string& modelName,
-                  int width, int height, bool inGame, size_t entityCount) {
+                  int width, int height, bool inGame, size_t entityCount,
+                  const std::unordered_map<std::string, unsigned int>* textures) {
         if (!preview_ || preview_->rig() != liveAnimator.rig()) bind(liveAnimator, inGame);
         canvas.clear("#111925");
         auto text = [&](const std::string& value, float x, float y, const char* color = "white") {
@@ -243,7 +325,7 @@ private:
             canvas.drawRect(rect.x / 8, rect.y / 20, rect.w / 8, rect.h / 20, color);
         };
         if (width < 520 || height < 320) {
-            text("Resize the window to use the rig inspector.", 16, 20);
+            text("Choose the Rig view or enlarge this panel.", 16, 20);
             return 0;
         }
         mouseX_ = Input::getMouseX();
@@ -261,8 +343,50 @@ private:
         const Rect area{12, 55, viewerWidth, static_cast<float>(height - 169)};
         const float panel = area.x + area.w + 10;
         const float footer = height - 104.0f;
-        text("RIG INSPECTOR", 16, 17, "cyan");
+        text(showMovement_ ? "MOVEMENT" : "RIG INSPECTOR", 16, 17, "cyan");
         text(modelName.substr(0, static_cast<size_t>((width - 420) / 10)), 168, 17);
+        if (!inGame && button({width - 130.0f, 13, 116, 26}, showMovement_ ? "Rig tools" : "Movement", showMovement_)) {
+            if (!movement_) movement_ = std::make_unique<CharacterPreview3D>(preview_->rig());
+            showMovement_ = !showMovement_;
+            slider_ = -1;
+            copyStatus_.clear();
+        }
+        if (showMovement_) {
+            auto& movement = *movement_;
+            const Rect viewport{area.x, area.y, area.w, static_cast<float>(height - 112)};
+            useCamera(viewport);
+            drawModel(movement.animator(), viewport, height, 0, textures);
+            text("WASD move | Shift run", 18, height - 48.0f);
+            text("Space jump | Right-drag orbit", 18, height - 28.0f);
+            constexpr const char* names[] = {"Idle", "Walk", "Run", "Airborne"};
+            for (size_t i = 0; i < CharacterPreview3D::StateCount; ++i) {
+                const auto state = static_cast<CharacterPreview3D::State>(i);
+                const auto* clip = movement.clip(state);
+                const auto label = std::string(names[i]) + ": " + (clip ? clip->name : "Bind pose");
+                if (button({panel, 55 + i * 25.0f, side, 23},
+                           label.substr(0, static_cast<size_t>((side - 16) / 8)), state == movement.state())) {
+                    movement.cycleClip(state);
+                }
+            }
+            auto adjust = [&](float y, const char* label, float& value, float increment, float low, float high) {
+                std::ostringstream display;
+                display << label << ' ' << std::fixed << std::setprecision(1) << value;
+                text(display.str(), panel + 4, y + 3);
+                if (button({panel + side - 56, y, 26, 23}, "-")) value = std::max(low, value - increment);
+                if (button({panel + side - 26, y, 26, 23}, "+")) value = std::min(high, value + increment);
+            };
+            adjust(160, "Walk m/s", movement.walkSpeed, 0.2f, 0.2f, movement.runSpeed - 0.2f);
+            adjust(184, "Run m/s", movement.runSpeed, 0.2f, movement.walkSpeed + 0.2f, 12);
+            adjust(208, "Jump m/s", movement.jumpSpeed, 0.2f, 0.2f, 9);
+            adjust(232, "Turn", movement.turnResponse, 1, 1, 30);
+            if (button({panel, 260, 85, 24}, "Reset")) movement.reset();
+            if (button({panel + 90, 260, side - 90, 24}, "Copy setup")) copyMovementSetup();
+            if (!copyStatus_.empty()) text(copyStatus_, panel + 4, 290);
+            std::ostringstream status;
+            status << names[movement.state()] << "  " << std::fixed << std::setprecision(1) << movement.speed() << " m/s";
+            text(status.str(), 22, viewport.y + 8, "cyan");
+            return 0;
+        }
         int nextEntity = 0;
         if (inGame) {
             if (entityCount > 1 && button({width - 245.0f, 13, 28, 26}, "<")) nextEntity = -1;
@@ -326,16 +450,9 @@ private:
                 dirty_ = false;
             }
         }
-        const bool orbitButton = Input::isMouseButtonDown(MouseButton::Right);
-        if (orbitButton && orbiting_) {
-            yaw_ = std::remainder(yaw_ - (mouseX_ - lastX_) * 0.012f, 6.2831853f);
-            pitch_ = std::clamp(pitch_ + (mouseY_ - lastY_) * 0.012f, -1.45f, 1.45f);
-        }
-        orbiting_ = orbitButton && (orbiting_ || area.contains(mouseX_, mouseY_));
-        lastX_ = mouseX_; lastY_ = mouseY_;
-        if (area.contains(mouseX_, mouseY_)) zoom_ = std::clamp(zoom_ * std::pow(0.86f, wheel), 0.42f, 4.0f);
+        useCamera(area);
         if (button({panel, footer + 35, side, 26}, "Skin weights", weights_)) weights_ = !weights_;
-        drawModel(live_ ? liveAnimator : *preview_, area, height, rows);
+        drawModel(live_ ? liveAnimator : *preview_, area, height, rows, textures);
         text("Right-drag to orbit | Scroll to zoom", 22, area.y + 8);
         text("HIERARCHY", panel + 4, 58, "cyan");
         for (size_t row = rowOffset_; row < lastRow(); ++row) {

@@ -35,6 +35,7 @@ class WorldRenderer3D {
         }
     }
 
+public:
     static Color parseColor(const std::string& color) {
         if (color.size() == 7 && color.front() == '#') {
             unsigned int rgb = 0;
@@ -54,6 +55,7 @@ class WorldRenderer3D {
         return Color::White();
     }
 
+private:
     static void setLight(GLenum slot, const GLfloat* position, const std::string& color,
                          float intensity, float attenuation) {
         const Color rgb = parseColor(color);
@@ -215,6 +217,65 @@ public:
             }
             return found->second.id;
         };
+        struct MaterialOverride {
+            Color tint = Color::White();
+            std::string texturePath;
+        };
+        auto resolveMaterial = [&](const std::string& matPath) -> MaterialOverride {
+            MaterialOverride out;
+            if (matPath.empty()) return out;
+            const auto normMat = resource::normalizeAssetPath(matPath);
+            std::ifstream file(std::filesystem::u8path(normMat));
+            if (!file) return out;
+            const auto baseDir = std::filesystem::u8path(normMat).parent_path();
+            std::string line;
+            while (std::getline(file, line)) {
+                auto trim = [](std::string s) {
+                    size_t a = s.find_first_not_of(" \t\r\n");
+                    if (a == std::string::npos) return std::string{};
+                    size_t b = s.find_last_not_of(" \t\r\n");
+                    return s.substr(a, b - a + 1);
+                };
+                std::string t = trim(line);
+                if (t.empty() || t[0] == '#' || t.rfind("//", 0) == 0) continue;
+                std::istringstream ss(t);
+                std::string key;
+                if (!(ss >> key)) continue;
+                for (char& c : key) if (c == ':' || c == '=') c = ' ';
+                std::istringstream ks(key);
+                std::string k;
+                ks >> k;
+                if (k == "Kd" || k == "color" || k == "tint") {
+                    std::string tok;
+                    if (ss >> tok) {
+                        if (!tok.empty() && tok[0] == '"' && tok.back() == '"' && tok.size() >= 2)
+                            tok = tok.substr(1, tok.size() - 2);
+                        if (!tok.empty() && (tok[0] == '#' || std::isalpha(static_cast<unsigned char>(tok[0])))) {
+                            out.tint = parseColor(tok);
+                        } else {
+                            try {
+                                float r = std::stof(tok), g = 1.0f, b = 1.0f;
+                                if (ss >> g >> b) out.tint = Color{r, g, b, 1.0f};
+                            } catch (...) {}
+                        }
+                    }
+                } else if (k == "map_Kd" || k == "texture" || k == "albedo") {
+                    std::string tex;
+                    std::getline(ss, tex);
+                    tex = trim(tex);
+                    if (!tex.empty() && tex[0] == '"' && tex.back() == '"' && tex.size() >= 2)
+                        tex = tex.substr(1, tex.size() - 2);
+                    if (!tex.empty()) {
+                        std::filesystem::path tp = std::filesystem::u8path(tex);
+                        if (tp.is_relative() && !baseDir.empty() && std::filesystem::exists(baseDir / tp)) {
+                            tp = baseDir / tp;
+                        }
+                        out.texturePath = tp.generic_string();
+                    }
+                }
+            }
+            return out;
+        };
         try {
             configureLighting(world);
             glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
@@ -224,13 +285,16 @@ public:
                 if(!mesh->mesh || mesh->mesh->geometry.vertices.empty())
                     throw std::runtime_error("Visible 3D mesh has no imported geometry; use a valid OBJ or .zmodel: "+(mesh->mesh ? mesh->mesh->path : mesh->meshHandle.path));
                 const auto& geometry = mesh->animator ? mesh->animator->geometry() : mesh->mesh->geometry;
-                if (!mesh->texturePath.empty() && !geometry.hasTexcoords)
+                const MaterialOverride mat = resolveMaterial(mesh->materialHandle.path);
+                const std::string effectiveTexPath = !mesh->texturePath.empty() ? mesh->texturePath : mat.texturePath;
+                if (!effectiveTexPath.empty() && !geometry.hasTexcoords)
                     throw std::runtime_error("Textured mesh is missing UV coordinates: " + mesh->mesh->path);
-                const auto overrideTexture = textureFor(mesh->texturePath);
+                const auto overrideTexture = textureFor(effectiveTexPath);
                 const auto chain=transforms(world,entity);
                 glPushMatrix();
                 apply(chain);
-                const Color tint = parseColor(mesh->tint);
+                const Color rawTint = parseColor(mesh->tint);
+                const Color tint{rawTint.r * mat.tint.r, rawTint.g * mat.tint.g, rawTint.b * mat.tint.b, rawTint.a * mat.tint.a};
                 try {
                     if (mesh->mesh->rig) {
                         for (const auto& part : geometry.parts) {

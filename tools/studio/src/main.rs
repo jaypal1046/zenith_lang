@@ -7,6 +7,8 @@ fn main() {
 }
 
 #[cfg(windows)]
+mod anim_panel;
+#[cfg(windows)]
 mod app;
 #[cfg(windows)]
 mod cli;
@@ -17,9 +19,13 @@ mod document;
 #[cfg(windows)]
 mod editor;
 #[cfg(windows)]
+mod export_presets;
+#[cfg(windows)]
 mod git;
 #[cfg(windows)]
 mod icons;
+#[cfg(windows)]
+mod input_panel;
 #[cfg(windows)]
 mod lsp_client;
 #[cfg(windows)]
@@ -29,11 +35,17 @@ mod palette;
 #[cfg(windows)]
 mod process;
 #[cfg(windows)]
+mod profiler_panel;
+#[cfg(windows)]
 mod project;
 #[cfg(windows)]
 mod recovery;
 #[cfg(windows)]
+mod script_props;
+#[cfg(windows)]
 mod run_profile;
+#[cfg(windows)]
+mod scene_inspector;
 #[cfg(windows)]
 mod scene_panel;
 #[cfg(windows)]
@@ -46,6 +58,8 @@ mod settings;
 mod terminal;
 #[cfg(windows)]
 mod theme;
+#[cfg(windows)]
+mod ui_panel;
 #[cfg(windows)]
 mod watcher;
 #[cfg(windows)]

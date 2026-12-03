@@ -88,6 +88,7 @@ pub mod ids {
     pub const CLOSE_TAB: usize = 124;
     pub const MORE_TABS: usize = 125;
     pub const BRAND: usize = 126;
+    pub const UI_VIEW: usize = 127;
     pub const GUTTER: usize = 130;
     pub const NEW_FILE: usize = 131;
     pub const NEW_FOLDER: usize = 132;
@@ -176,6 +177,90 @@ pub mod ids {
     pub const SCENE_VIEWPORT: usize = 224;
     pub const BOTTOM_ASSETS: usize = 225;
     pub const SCENE_VIEWPORT_CAPTION: usize = 226;
+    pub const SCENE_ROTATION: usize = 227;
+    pub const SCENE_SCALE: usize = 228;
+    pub const SCENE_LIGHT_DIRECTION: usize = 229;
+    pub const SCENE_FRAME: usize = 230;
+    pub const SCENE_FIT: usize = 231;
+    pub const SCENE_HIDE: usize = 232;
+    pub const SCENE_SHOW: usize = 233;
+    pub const SCENE_LIGHTING: usize = 234;
+    pub const SCENE_LIGHT_SETTINGS: usize = 235;
+    pub const SCENE_MOVE_TOOL: usize = 236;
+    pub const SCENE_ROTATE_TOOL: usize = 237;
+    pub const SCENE_SCALE_TOOL: usize = 238;
+    pub const SCENE_ADD_ENTITY: usize = 239;
+    pub const SCENE_CHANGE_PARENT: usize = 240;
+    pub const SCENE_UNDO: usize = 241;
+    pub const SCENE_REDO: usize = 242;
+    pub const SCENE_CAMERA_VIEW: usize = 243;
+    pub const SCENE_SOURCE: usize = 244;
+    pub const SCENE_RENAME_ENTITY: usize = 245;
+    pub const SCENE_DUPLICATE_ENTITY: usize = 246;
+    pub const SCENE_DELETE_ENTITY: usize = 247;
+    pub const SCENE_SAVE_BRANCH: usize = 248;
+    pub const SCENE_PLACE_SCENE: usize = 249;
+    pub const SCENE_TAB_START: usize = 250;
+    pub const SCENE_TAB_SLOTS: usize = 6;
+    pub const SCENE_OPEN_LEVEL: usize = 258;
+    pub const SCENE_CLOSE_TAB: usize = 259;
+    pub const SCENE_ADD_COLLIDER: usize = 260;
+    pub const SCENE_PLAYER_CAMERA: usize = 261;
+    pub const SCENE_NAVIGATE_TOOL: usize = 262;
+
+    pub const UI_TITLE: usize = 650;
+    pub const UI_SUMMARY: usize = 651;
+    pub const UI_LIST: usize = 652;
+    pub const UI_CANVAS: usize = 653;
+    pub const UI_CAPTION: usize = 654;
+    pub const UI_INSPECTOR: usize = 655;
+    pub const UI_ADD_PANEL: usize = 656;
+    pub const UI_ADD_LABEL: usize = 657;
+    pub const UI_ADD_BUTTON: usize = 658;
+    pub const UI_ADD_IMAGE: usize = 659;
+    pub const UI_DUPLICATE: usize = 660;
+    pub const UI_DELETE: usize = 661;
+    pub const UI_UNDO: usize = 662;
+    pub const UI_REDO: usize = 663;
+    pub const UI_TOGGLE_VISIBLE: usize = 664;
+    pub const UI_APPLY_FIELD: usize = 665;
+    pub const UI_SAVE: usize = 666;
+    pub const UI_SOURCE: usize = 667;
+    pub const UI_SCREEN_PRESET: usize = 668;
+    pub const UI_ANCHOR: usize = 669;
+    pub const UI_FIELD_START: usize = 670;
+    pub const UI_LAYOUT_MODE: usize = 680;
+    pub const UI_PARENT: usize = 681;
+    pub const UI_CONNECT_CLICK: usize = 682;
+
+    pub const BOTTOM_ANIM: usize = 750;
+    pub const ANIM_TIMELINE: usize = 751;
+    pub const ANIM_ADD_KEY: usize = 752;
+    pub const ANIM_DEL_KEY: usize = 753;
+    pub const ANIM_PLAY: usize = 754;
+    pub const ANIM_TEST_SPEED: usize = 755;
+    pub const ANIM_ADD_TRANSITION: usize = 756;
+    pub const ANIM_SAVE: usize = 757;
+    pub const ANIM_SOURCE: usize = 758;
+
+    pub const BOTTOM_INPUT: usize = 770;
+    pub const INPUT_LIST: usize = 771;
+    pub const INPUT_ADD: usize = 772;
+    pub const INPUT_DELETE: usize = 773;
+    pub const INPUT_APPLY: usize = 774;
+    pub const INPUT_SAVE: usize = 775;
+    pub const INPUT_SOURCE: usize = 776;
+    pub const INPUT_FIELD_START: usize = 780;
+
+    pub const BOTTOM_PROFILER: usize = 790;
+    pub const PROFILER_COLLIDERS: usize = 791;
+    pub const PROFILER_SAMPLE: usize = 792;
+    pub const PROFILER_RESET: usize = 793;
+    pub const PROFILER_BARS: usize = 794;
+    pub const EXPORT_PRESET: usize = 795;
+    pub const COPY_OUTPUT: usize = 796;
+    pub const COPY_PROBLEMS: usize = 797;
+    pub const COPY_TERM: usize = 798;
 
     pub const CTX_OPEN: usize = 300;
     pub const CTX_NEW_FILE: usize = 301;
@@ -212,6 +297,7 @@ pub fn is_rail_id(id: usize) -> bool {
         ids::CODE_VIEW
             | ids::EXPLORER_VIEW
             | ids::SCENE_VIEW
+            | ids::UI_VIEW
             | ids::RIG_VIEW
             | ids::SPLIT_VIEW
             | ids::TOGGLE_OUTPUT
@@ -228,6 +314,7 @@ fn button_icon(id: usize, paused: bool) -> Option<Icon> {
         ids::SPLIT_VIEW => Some(Icon::Split),
         ids::EXPLORER_VIEW => Some(Icon::FolderOpen),
         ids::SCENE_VIEW => Some(Icon::Hierarchy),
+        ids::UI_VIEW => Some(Icon::Split),
         ids::TOGGLE_OUTPUT | ids::BOTTOM_TERMINAL => Some(Icon::Logs),
         ids::BOTTOM_OUTPUT => Some(Icon::Command),
         ids::BOTTOM_PROBLEMS => Some(Icon::Problems),
@@ -285,7 +372,8 @@ pub unsafe fn draw_button(
     let primary = matches!(id, ids::RUN | ids::PRIMARY_RUN) && !is_entry_highlight;
     let danger_btn = matches!(id, ids::STOP | ids::PRIMARY_RUN) && is_entry_highlight;
     let pressed = item.itemState & ODS_SELECTED != 0;
-    let tab = (ids::TAB_START..ids::TAB_START + TAB_SLOTS).contains(&id);
+    let tab = (ids::TAB_START..ids::TAB_START + TAB_SLOTS).contains(&id)
+        || (ids::SCENE_TAB_START..ids::SCENE_TAB_START + ids::SCENE_TAB_SLOTS).contains(&id);
     let rail = is_rail_id(id);
 
     // Clear cell background to surrounding surface first so rounded corners blend cleanly

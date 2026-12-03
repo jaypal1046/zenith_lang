@@ -485,6 +485,9 @@ public:
     void notifyFocusChanged(bool focused) {load();onFocusChanged(focused);}
     void notifyShutdown() {if(loaded) onShutdown();}
 
+    float lastPhysicsTimeMs() const { return lastPhysicsStepMs; }
+    int fixedStepsLastFrame() const { return lastFixedStepsThisFrame; }
+
     void updateFrame(float frameDt) {
         load();
 
@@ -513,12 +516,15 @@ public:
         accumulator += frameDt;
 
         const float stepDt = fixedDeltaTime;
+        const auto physStart = std::chrono::steady_clock::now();
         while (!paused && accumulator + std::min(0.000001f, stepDt * 0.0001f) >= stepDt && lastFixedStepsThisFrame < maxFixedStepsPerFrame) {
             simulateFixedStep(stepDt);
             accumulator = std::max(0.0f, accumulator - stepDt);
             ++lastFixedStepsThisFrame;
             ++fixedStepCount;
         }
+        const auto physEnd = std::chrono::steady_clock::now();
+        lastPhysicsStepMs = std::chrono::duration<float, std::milli>(physEnd - physStart).count();
 
         if (lastFixedStepsThisFrame == maxFixedStepsPerFrame && accumulator >= stepDt) {
             accumulator = std::fmod(accumulator, stepDt);
@@ -6417,6 +6423,7 @@ private:
     uint64_t fixedStepCount = 0;
     uint64_t droppedStepFrames = 0;
     int lastFixedStepsThisFrame = 0;
+    float lastPhysicsStepMs = 0.0f;
     EntityId inspectorEntityTarget = EntityId::invalid();
     std::string inspectorMaterialTarget;
     std::unordered_map<std::string, PrefabBuilder> prefabs;

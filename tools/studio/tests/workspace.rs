@@ -121,8 +121,8 @@ struct Workspace {
     window: HWND,
 }
 
-impl Drop for Workspace {
-    fn drop(&mut self) {
+impl Workspace {
+    fn close(&mut self) {
         unsafe {
             PostMessageW(self.window, WM_CLOSE, 0, 0);
         }
@@ -134,6 +134,13 @@ impl Drop for Workspace {
             let _ = self.studio.kill();
         }
         let _ = self.studio.wait();
+        self.window = null_mut();
+    }
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        self.close();
         let _ = fs::remove_dir_all(&self.directory);
     }
 }
@@ -208,7 +215,16 @@ class LiveEditCheck() implements Scene {
         spawnCamera3D("Camera", 0.0, 1.0, 10.0, 60.0, true);
         EntityId tree = spawnMesh("Tree", "tree.obj", "", 1.0, 0.0, 0.0);
         attachBoxCollider3D(tree, 1.0, 2.0, 1.0, false);
+        Mesh3DView treeSurface = mesh3D(tree);
+        treeSurface.tint = "#4cbd65";
+        EntityId branch = spawnMesh("Branch", "tree.obj", "", 8.0, 0.0, 0.0);
+        Mesh3DView branchSurface = mesh3D(branch);
+        branchSurface.visible = false;
+        EntityId other = spawnMesh("Branch", "tree.obj", "", 9.0, 0.0, 0.0);
+        Mesh3DView otherSurface = mesh3D(other);
+        otherSurface.visible = false;
         spawnPointLight3D("Trail light", 0.0, 3.0, 3.0, "#ffffff", 0.5, 18.0);
+        spawnDirectionalLight3D("Daylight", 4.0, 4.0, 2.0, 0.0, -1.0, 0.0, "#ffe0bd", 0.75, false);
     }
 }
 Void main() { LiveEditCheck scene = LiveEditCheck(); scene.run(); }
@@ -226,25 +242,40 @@ Void main() { LiveEditCheck scene = LiveEditCheck(); scene.run(); }
     let list = item(window, 179);
     let details = item(window, 181);
     let output = item(window, 112);
-    let saved = workspace.directory.join("zenith.scene-edits.tsv");
+    let saved = workspace.directory.join("zenith.scene-edits.zen");
     let game = || desktop_game(&workspace.directory);
     let select = |label: &str| {
         let deadline = Instant::now() + Duration::from_secs(20);
-        let row = loop {
+        loop {
             let row = unsafe { SendMessageW(list, LB_FINDSTRINGEXACT, usize::MAX, wide(label).as_ptr() as isize) };
-            if row >= 0 { break row; }
+            if row >= 0 { break; }
             assert!(Instant::now() < deadline,
                 "Missing {label}. Hierarchy visible: {}. Scene: {}. Status: {}. Output:\n{}",
                 unsafe { IsWindowVisible(list) }, text(item(window, 177)), text(item(window, 115)), text(output));
             sleep(Duration::from_millis(60));
-        };
-        unsafe {
-            SendMessageW(list, LB_SETCURSEL, row as usize, 0);
-            SendMessageW(window, WM_COMMAND, 179 | ((LBN_SELCHANGE as usize) << 16), list as isize);
         }
+        wait("entity selected in the current scene", 15, || {
+            let current = text(details);
+            if current.starts_with(&format!("{label}\r\n")) && !current.contains("Waiting for the running game") { return Some(()); }
+            unsafe {
+                let row = SendMessageW(list, LB_FINDSTRINGEXACT, usize::MAX, wide(label).as_ptr() as isize);
+                if row >= 0 {
+                    SendMessageW(list, LB_SETSEL, 0, -1);
+                    SendMessageW(list, LB_SETSEL, 1, row);
+                    SendMessageW(list, LB_SETCARETINDEX, row as usize, 0);
+                    SendMessageW(window, WM_COMMAND, 179 | ((LBN_SELCHANGE as usize) << 16), list as isize);
+                }
+            }
+            None
+        });
     };
     let inspect = |expected: &str| {
-        wait(expected, 12, || text(details).contains(expected).then_some(()));
+        let deadline = Instant::now() + Duration::from_secs(12);
+        wait(expected, 13, || {
+            let current = text(details);
+            assert!(current.contains(expected) || Instant::now() < deadline, "Expected {expected:?}, inspector has {current:?}. Status: {}", text(item(window, 115)));
+            current.contains(expected).then_some(())
+        });
     };
     let edit = |id, title, value| {
         wait("live edit button enabled", 12, || (unsafe { IsWindowEnabled(item(window, id as i32)) } != 0).then_some(()));
@@ -255,6 +286,58 @@ Void main() { LiveEditCheck scene = LiveEditCheck(); scene.run(); }
         });
         set_text(item(dialog, 11), value);
         post_action(dialog, 1);
+    };
+    let inline = |row: i32, axis, value| {
+        let apply = 520 + row;
+        let field = item(window, 540 + row * 3 + axis);
+        wait("Inspector field ready", 12, || {
+            (unsafe { IsWindowVisible(field) } != 0 && unsafe { IsWindowEnabled(item(window, apply)) } != 0).then_some(())
+        });
+        set_text(field, value);
+        unsafe { SendMessageW(field, WM_KEYDOWN, 0x0d, 0); }
+    };
+    let pick = |title, label| {
+        let (dialog, list, row) = wait(title, 15, || {
+            let dialog = find_window("ZenithStudioPicker", title);
+            let list = item(dialog, 12);
+            if dialog.is_null() || list.is_null() { return None; }
+            let row = unsafe { SendMessageW(list, LB_FINDSTRINGEXACT, usize::MAX, wide(label).as_ptr() as isize) };
+            (row >= 0).then_some((dialog, list, row))
+        });
+        unsafe { SendMessageW(list, LB_SETCURSEL, row as usize, 0); }
+        post_action(dialog, 1);
+    };
+    let add_entity = |kind, name, asset| {
+        wait("Add Entity enabled", 12, || (unsafe { IsWindowEnabled(item(window, 239)) } != 0).then_some(()));
+        post_action(window, 239);
+        pick("Add Entity", kind);
+        if let Some(asset) = asset { pick("Choose Project Mesh", asset); }
+        let dialog = wait("Name Entity", 12, || {
+            let dialog = find_window("ZenithStudioPrompt", "Name Entity");
+            (!dialog.is_null() && !item(dialog, 11).is_null()).then_some(dialog)
+        });
+        set_text(item(dialog, 11), name);
+        post_action(dialog, 1);
+        select(name);
+        inspect("Entity created.");
+    };
+    let rename_entity = |new_name| {
+        wait("Rename enabled", 12, || (unsafe { IsWindowEnabled(item(window, 245)) } != 0).then_some(()));
+        post_action(window, 245);
+        let dialog = wait("Rename Entity", 12, || {
+            let dialog = find_window("ZenithStudioPrompt", "Rename Entity");
+            (!dialog.is_null() && !item(dialog, 11).is_null()).then_some(dialog)
+        });
+        set_text(item(dialog, 11), new_name);
+        post_action(dialog, 1);
+        select(new_name);
+        inspect("Entity renamed.");
+    };
+    let change_parent = |target| {
+        wait("Change Parent enabled", 12, || (unsafe { IsWindowEnabled(item(window, 240)) } != 0).then_some(()));
+        post_action(window, 240);
+        pick("Change Parent", target);
+        inspect("Parent changed.");
     };
 
     post_action(window, 175);
@@ -270,9 +353,87 @@ Void main() { LiveEditCheck scene = LiveEditCheck(); scene.run(); }
         assert_ne!(unsafe { GetWindowRect(item(window, id), &mut rect) }, 0);
         rect
     };
-    let [hierarchy, scene, inspector, assets] = [179, 224, 181, 110].map(bounds);
-    assert!(hierarchy.right < scene.left && scene.right < inspector.left);
-    assert!(scene.bottom < assets.top && assets.right < inspector.left && inspector.bottom > assets.top);
+    wait("Scene panes are docked", 10, || {
+        let [hierarchy, scene, inspector, assets] = [179, 224, 181, 110].map(bounds);
+        (hierarchy.right < scene.left && scene.right < inspector.left
+            && scene.bottom < assets.top && assets.right < inspector.left
+            && bounds(223).bottom > assets.top).then_some(())
+    });
+    wait("the scene opens while the game is stopped", 120, || {
+        let log = text(output);
+        assert!(!log.contains("Build failed") && !log.contains("runtime_error"), "{log}");
+        (text(item(window, 115)).contains("Scene preview ready") && game().is_null()).then_some(())
+    });
+    add_entity("Empty 3D Entity", "Draft group", None);
+    add_entity("Point Light", "Draft lamp", None);
+    change_parent("Draft group");
+    inspect("Parent   Draft group");
+    select("Draft group");
+    post_action(window, 246);
+    inspect("Duplicated branch.");
+    select("Draft group Copy");
+    post_action(window, 247);
+    inspect("Deleted branch.");
+    wait("Delete removes the duplicated branch", 10, || {
+        (unsafe { SendMessageW(list, LB_FINDSTRINGEXACT, usize::MAX, wide("Draft group Copy").as_ptr() as isize) } == -1).then_some(())
+    });
+    post_action(window, 241);
+    inspect("Undid scene edit.");
+    select("Draft group Copy");
+    post_action(window, 241);
+    wait("Undo removes duplicate", 10, || {
+        (unsafe { SendMessageW(list, LB_FINDSTRINGEXACT, usize::MAX, wide("Draft group Copy").as_ptr() as isize) } == -1).then_some(())
+    });
+    select("Draft lamp");
+    post_action(window, 241);
+    wait("Undo clears parent", 10, || (!text(details).contains("Parent   Draft group")).then_some(()));
+    post_action(window, 241);
+    inspect("Undid scene edit.");
+    wait("Undo removes a created node", 10, || {
+        (unsafe { SendMessageW(list, LB_FINDSTRINGEXACT, usize::MAX, wide("Draft lamp").as_ptr() as isize) } == -1).then_some(())
+    });
+    post_action(window, 242);
+    select("Draft lamp");
+    inspect("Redid scene edit.");
+    post_action(window, 242);
+    inspect("Parent   Draft group");
+    post_action(window, 223);
+    inspect("Reverted live edits.");
+    assert_eq!(unsafe { SendMessageW(list, LB_FINDSTRINGEXACT, usize::MAX, wide("Draft lamp").as_ptr() as isize) }, -1);
+    select("Tree");
+    inspect("Position\r\nX 1.00");
+    let field_is_visible = |id| unsafe { IsWindowVisible(item(window, id)) != 0 };
+    wait("mesh-specific Inspector properties", 10, || {
+        (field_is_visible(540) && field_is_visible(564) && !field_is_visible(549)).then_some(())
+    });
+    post_action(window, 571);
+    wait("Transform collapses", 10, || (!field_is_visible(540)).then_some(()));
+    let properties_filter = item(window, 570);
+    set_text(properties_filter, "Position");
+    wait("the property filter exposes the matching field", 10, || {
+        (field_is_visible(540) && !field_is_visible(564)).then_some(())
+    });
+    set_text(properties_filter, "");
+    wait("clearing the filter restores group state", 10, || {
+        (!field_is_visible(540) && field_is_visible(564)).then_some(())
+    });
+    post_action(window, 571);
+    inline(0, 0, "2");
+    inspect("Position\r\nX 2.00");
+    post_action(window, 241);
+    inspect("Position\r\nX 1.00");
+    post_action(window, 242);
+    inspect("Position\r\nX 2.00");
+    post_action(window, 223);
+    inspect("Reverted live edits.");
+    inspect("Position\r\nX 1.00");
+    inline(8, 0, "#229966");
+    inspect("Mesh tint   #229966");
+    post_action(window, 529);
+    inspect("Mesh   Hidden");
+    post_action(window, 223);
+    inspect("Mesh tint   #4CBD65");
+    inspect("Mesh   Visible");
     post_action(window, 119);
     wait("Code restores the editor", 12, || {
         unsafe { (IsWindowVisible(item(window, 111)) != 0 && IsWindowVisible(item(window, 224)) == 0).then_some(()) }
@@ -295,11 +456,16 @@ Void main() { LiveEditCheck scene = LiveEditCheck(); scene.run(); }
         SetForegroundWindow(window);
     }
     let x = area.right / 2;
-    let y = area.bottom / 2;
+    let y = area.bottom / 2 + 5;
     let cursor = |x: i32, y: i32| ((x as u16 as u32) | ((y as u16 as u32) << 16)) as isize;
     // The first fit centers on the scene's only mesh. Click it to select it,
     // then drag over the ground plane through the real viewport control.
     select("Trail light");
+    edit(235, "Light Settings", "#88AAFF 1 20");
+    inspect("Light color   #88AAFF");
+    inspect("Range   20.00");
+    post_action(window, 223);
+    inspect("Light color   #FFFFFF");
     unsafe {
         SendMessageW(viewport, WM_LBUTTONDOWN, 1, cursor(x, y));
         SendMessageW(viewport, WM_MOUSEMOVE, 1, cursor(x + 30, y));
@@ -314,16 +480,68 @@ Void main() { LiveEditCheck scene = LiveEditCheck(); scene.run(); }
     post_action(window, 223);
     inspect("Reverted live edits.");
     inspect("Position\r\nX 1.00");
-    edit(220, "Move Live", "3 0 0");
+    inline(0, 0, "3");
     inspect("Position\r\nX 3.00");
+    inline(2, 0, "2");
+    inspect("Scale\r\nX 2.00");
+    select("Branch");
+    inspect("Position\r\nX 8.00");
+    inline(1, 1, "45");
+    inspect("Rotation (degrees)\r\nX 0.00   Y 45.00");
     select("Trail light");
     inspect("Light intensity   0.50");
-    edit(221, "Light Intensity", "2");
+    inline(3, 0, "2");
     inspect("Light intensity   2.00");
+    inline(5, 0, "#88AAFF");
+    inspect("Light color   #88AAFF");
+    inline(7, 0, "20");
+    inspect("Range   20.00");
+    select("Daylight");
+    inspect("Directional Light");
+    inspect("Light color   #FFE0BD");
+    inline(4, 0, "1");
+    inspect("Direction\r\nX 1.00   Y -1.00");
+    select("Tree");
+    inline(8, 0, "#229966");
+    inspect("Mesh tint   #229966");
+    add_entity("Empty 3D Entity", "Prop group", None);
+    add_entity("Mesh", "Lantern mesh", Some("tree.obj"));
+    change_parent("Prop group");
+    inspect("Parent   Prop group");
+    inline(0, 0, "12");
+    inspect("Position\r\nX 12.00");
+    select("Prop group");
+    rename_entity("Props");
+    select("Lantern mesh");
+    inspect("Parent   Props");
     post_action(window, 222);
     inspect("Saved scene edits.");
-    let stored = fs::read_to_string(&saved).unwrap();
-    assert!(stored.contains("\"Tree\"\t1\t3 0 0") && stored.contains("\"Trail light\"\t2\t2"));
+    let source = fs::read_to_string(&saved).unwrap();
+    assert!(source.lines().next() == Some("// ZENITH_SCENE_EDITS_V3")
+        && source.contains("String scene = \"Live edit check\";")
+        && source.contains("String id = \"tree\";")
+        && source.contains("Vec3 position = Vec3(3, 0, 0);")
+        && source.contains("Vec3 scale = Vec3(2, 1, 1);")
+        && source.contains("String meshTint = \"#229966\";")
+        && source.contains("Bool meshVisible = true;")
+        && source.contains("String id = \"trail_light\";")
+        && source.contains("Float lightIntensity = 2;")
+        && source.contains("String lightColor = \"#88AAFF\";")
+        && source.contains("Bool lightEnabled = true;")
+        && source.contains("Float lightRange = 20;")
+        && source.contains("String id = \"branch_1\";")
+        && source.contains("Vec3 rotation = Vec3(0, ")
+        && source.contains("String id = \"daylight\";")
+        && source.contains("Vec3 direction = Vec3(1, -1, 0);")
+        && source.contains("String id = \"lantern_mesh\";")
+        && source.contains("String parentId = \"prop_group\";")
+        && source.contains("Vec3 position = Vec3(12, 0, 0);")
+        && source.contains("String createType = \"mesh\";")
+        && source.contains("String createAsset = \"tree.obj\";")
+        && source.contains("String id = \"prop_group\";")
+        && source.contains("String name = \"Props\";")
+        && source.contains("String createType = \"empty\";"), "{source}");
+    fs::write(&saved, source.replace("Vec3(12, 0, 0)", "Vec3(13, 0, 0)")).unwrap();
     assert_eq!(game(), first);
 
     post_action(window, 216);
@@ -331,10 +549,72 @@ Void main() { LiveEditCheck scene = LiveEditCheck(); scene.run(); }
         let game = game();
         (!game.is_null() && game != first && unsafe { IsWindow(first) } == 0).then_some(())
     });
+    select("Lantern mesh");
+    inspect("Parent   Props");
+    inspect("Position\r\nX 13.00");
+    change_parent("Scene root");
+    assert!(!text(details).contains("Parent   Props"));
+    post_action(window, 223);
+    inspect("Parent   Props");
     select("Tree");
     inspect("Position\r\nX 3.00");
+    inspect("Scale\r\nX 2.00");
+    inspect("Mesh tint   #229966");
+    select("Branch");
+    inspect("Rotation (degrees)\r\nX 0.00   Y 45.00");
     select("Trail light");
     inspect("Light intensity   2.00");
+    inspect("Range   20.00");
+    select("Daylight");
+    inspect("Direction\r\nX 1.00   Y -1.00");
+    post_action(window, 103);
+    wait("Stop reconnects to preview without recompiling", 12, || {
+        let log = text(output);
+        assert!(!log.contains("Build failed") && !log.contains("runtime_error"), "{log}");
+        (text(item(window, 115)).contains("Scene preview ready") && game().is_null()).then_some(())
+    });
+    inspect("Direction\r\nX 1.00   Y -1.00");
+}
+
+#[test]
+fn studio_reopens_scene_from_cache_before_build_finishes() {
+    let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
+    let directory = sdk.join("build/studio-checks").join(format!("scene-cache {}", unique_tag()));
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("main.zen"), r#"import std.game;
+class CachedScene() implements Scene {
+    Void onLoad() {
+        name = "Cached level";
+        spawnCamera3D("Camera", 0.0, 1.0, 10.0, 60.0, true);
+    }
+}
+Void main() { CachedScene scene = CachedScene(); scene.run(); }
+"#).unwrap();
+    let start = || Command::new(env!("CARGO_BIN_EXE_zenith-studio"))
+        .arg(&directory).arg("--compiler").arg(sdk.join("zenith.exe"))
+        .env("LOCALAPPDATA", directory.join("profile")).spawn().unwrap();
+    let title = format!("Zenith Studio | {}", directory.file_name().unwrap().to_string_lossy());
+    let find = || wait("Studio workspace", 20, || {
+        let window = find_window("ZenithStudioWorkspace", &title);
+        (!window.is_null() && !item(window, 179).is_null()).then_some(window)
+    });
+    let mut workspace = Workspace { directory: directory.clone(), studio: start(), window: null_mut() };
+    workspace.window = find();
+    post_action(workspace.window, 175);
+    wait("the scene creates a cache", 120, || {
+        let output = text(item(workspace.window, 112));
+        assert!(!output.contains("Build failed"), "{output}");
+        text(item(workspace.window, 115)).contains("Scene preview ready").then_some(())
+    });
+    workspace.close();
+    workspace.studio = start();
+    workspace.window = find();
+    post_action(workspace.window, 175);
+    wait("the previous scene appears before the compiler finishes", 10, || {
+        (text(item(workspace.window, 226)) == "Cached Scene Preview"
+            && text(item(workspace.window, 177)).contains("Cached level")
+            && unsafe { IsWindowEnabled(item(workspace.window, 220)) } == 0).then_some(())
+    });
 }
 
 #[test]

@@ -898,6 +898,11 @@ std::unique_ptr<ClassDeclNode> Parser::parseClass(bool is_managed) {
     expect(TokenType::PUNCT, "Expected '{' to start class body");
     
     while (current().type != TokenType::PUNCT || current().value != "}") {
+        while ((current().type == TokenType::KEYWORD &&
+                (current().value == "@inspect" || current().value == "@export")) ||
+               (current().type == TokenType::ID && current().value == "export")) {
+            advance();
+        }
         bool is_agentic = false;
         bool is_async = false;
         while (current().type == TokenType::KEYWORD && (current().value == "agentic" || current().value == "async")) {
@@ -959,6 +964,11 @@ std::unique_ptr<InterfaceDeclNode> Parser::parseInterface() {
     expect(TokenType::PUNCT, "Expected '{' to start interface body");
     
     while (current().type != TokenType::PUNCT || current().value != "}") {
+        while ((current().type == TokenType::KEYWORD &&
+                (current().value == "@inspect" || current().value == "@export")) ||
+               (current().type == TokenType::ID && current().value == "export")) {
+            advance();
+        }
         bool is_agentic = false;
         bool is_async = false;
         while (current().type == TokenType::KEYWORD && (current().value == "agentic" || current().value == "async")) {
@@ -1057,14 +1067,15 @@ std::unique_ptr<ProgramNode> Parser::parseProgram() {
         std::string deprecated_msg = "";
         std::string route_path = "";
         std::string library_name = "";
-        while (current().type == TokenType::KEYWORD &&
-               !current().value.empty() && current().value[0] == '@') {
-            std::string ann(current().value);  // e.g. "@managed"
+        while ((current().type == TokenType::KEYWORD && !current().value.empty() && current().value[0] == '@') ||
+               ((current().type == TokenType::KEYWORD || current().type == TokenType::ID) && current().value == "export")) {
+            std::string ann(current().value);  // e.g. "@managed", "export"
             advance();
             if (ann == "@managed")        has_managed = true;
             else if (ann == "@weak")      has_weak    = true;
             else if (ann == "@gc_root")   has_gc_root = true;
-            else if (ann == "@export")    has_export  = true;
+            else if (ann == "@export" || ann == "export") has_export = true;
+            else if (ann == "@inspect")   { /* inspector-exposed property */ }
             else if (ann == "@deprecated") {
                 has_deprecated = true;
                 if (match(TokenType::PUNCT, "(")) {
@@ -1188,13 +1199,30 @@ std::unique_ptr<ProgramNode> Parser::parseProgram() {
                 advance();
             }
             auto ret_type = parseType();
-            auto fn = parseFunction(is_agentic, is_async, std::move(ret_type));
-            fn->is_exported = has_export;
-            if (has_deprecated) {
-                fn->is_deprecated = true;
-                fn->deprecated_message = deprecated_msg;
+            if (!is_agentic && !is_async && current().type == TokenType::ID && peek(1).value != "(") {
+                const Token& id_tok = current();
+                std::string var_name(id_tok.value);
+                advance();
+                std::unique_ptr<ExprNode> init = nullptr;
+                if (match(TokenType::OP, "=")) {
+                    init = parseExpression();
+                }
+                expect(TokenType::PUNCT, "Expected ';'");
+                auto var_node = locate(std::make_unique<VarDeclNode>(std::move(ret_type), var_name, std::move(init)), id_tok);
+                if (has_deprecated) {
+                    var_node->is_deprecated = true;
+                    var_node->deprecated_message = deprecated_msg;
+                }
+                program->statements.push_back(std::move(var_node));
+            } else {
+                auto fn = parseFunction(is_agentic, is_async, std::move(ret_type));
+                fn->is_exported = has_export;
+                if (has_deprecated) {
+                    fn->is_deprecated = true;
+                    fn->deprecated_message = deprecated_msg;
+                }
+                program->statements.push_back(std::move(fn));
             }
-            program->statements.push_back(std::move(fn));
         } 
         else if (current().type == TokenType::KEYWORD && current().value == "import") {
             const Token& imp_tok = current();

@@ -7,6 +7,9 @@
 #include "zenith_world.h"
 #include "zenith_scene.h"
 #include "zenith_studio_scene.h"
+#include "diagnostics/zenith_studio_ui.h"
+#include "diagnostics/zenith_studio_animations.h"
+#include "diagnostics/zenith_studio_input.h"
 #include "zenith_window.h"
 #include "zenith_texture.h"
 #include "zenith_audio.h"
@@ -1636,6 +1639,10 @@ public:
         }
         if (rigInspectorOpen) rigInspector.update(dt);
 #endif
+#ifdef _WIN32
+        StudioInputActions::instance().poll();
+        studioAnimations.update(scene.world, dt);
+#endif
         scene.updateFrame(dt);
 #if defined(_WIN32) && defined(ZENITH_DEV_RIG_INSPECTOR)
         if (rigInspectorOpen && activeGameWindow && activeGameWindow->isMouseCaptured()) setMouseCaptured(false);
@@ -1671,14 +1678,49 @@ public:
     void shutdown() override {if(stopped) return;stopped=true;tasks.shutdown();scene.detachAsyncTasks(tasks);try {if(attached) {attached=false;scene.notifyShutdown();}} catch(...) {renderer3D.clear();throw;}renderer3D.clear();}
     void onFocusChanged(bool focused) override {scene.notifyFocusChanged(focused);}
 #ifdef _WIN32
+    void runStudioPreview(const std::filesystem::path& stop) {
+        stdlib::NonBlockingFutureScope nonBlockingFutures;
+        init();
+        while (!std::filesystem::exists(stop)) {
+            tasks.poll();
+            pollStudioEdits();
+            publishStudioState();
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+    }
     void pollStudioEdits() override { studioEdits.poll(scene.world); }
-    void publishStudioState() override { studioScene.publish(scene.world, scene.name, studioEdits); }
+    void publishStudioState() override {
+        studioScene.publish(scene.world, scene.name, studioEdits);
+        if (const auto* file = _wgetenv(L"ZENITH_STUDIO_SCENE"); file && *file) {
+            const auto profPath = std::filesystem::path(file).parent_path() / "scene-profiler.tsv";
+            auto tmp = profPath; tmp += L".tmp";
+            std::ofstream out(tmp, std::ios::trunc);
+            if (out) {
+                size_t colliders = 0;
+                for (auto e : scene.world.aliveEntities()) {
+                    if (scene.world.getBoxCollider3D(e) || scene.world.getSphereCollider3D(e) || scene.world.getCapsuleCollider3D(e))
+                        ++colliders;
+                }
+                out << lastTotalMs << '\t' << lastUpdateMs << '\t' << lastPhysicsMs << '\t'
+                    << lastRenderMs << '\t' << lastUiMs << '\t'
+                    << scene.world.aliveEntities().size() << '\t' << colliders << '\n';
+                out.close();
+                MoveFileExW(tmp.c_str(), profPath.c_str(), MOVEFILE_REPLACE_EXISTING);
+            }
+        }
+    }
+    void setFrameTimings(float totalMs, float updateMs, float renderMs, float uiMs) {
+        lastTotalMs = totalMs; lastUpdateMs = updateMs; lastPhysicsMs = scene.lastPhysicsTimeMs();
+        lastRenderMs = renderMs; lastUiMs = uiMs;
+    }
 #endif
 
 private:
 #ifdef _WIN32
     StudioSceneSnapshot studioScene;
     StudioSceneEdits studioEdits;
+    StudioAnimations studioAnimations;
+    float lastTotalMs = 0.0f, lastUpdateMs = 0.0f, lastPhysicsMs = 0.0f, lastRenderMs = 0.0f, lastUiMs = 0.0f;
 #endif
 #if defined(_WIN32) && defined(ZENITH_DEV_RIG_INSPECTOR)
     RigInspector3D rigInspector;
@@ -1746,6 +1788,9 @@ public:
 
     void stepFrame(float dt) {
         applyDebugState();
+#ifdef _WIN32
+        StudioInputActions::instance().poll();
+#endif
         scene.updateFrame(dt);
         if (config.renderAfterUpdate) {
             renderFrame();
@@ -1871,6 +1916,12 @@ inline void runScene(SceneType& scene) {
 template<typename SceneType, typename std::enable_if_t<std::is_base_of_v<game::Scene, SceneType>, int>>
 inline void runGameLoop(SceneType& scene) {
     SceneGame host(scene);
+#ifdef _WIN32
+    if (const auto* stop = _wgetenv(L"ZENITH_STUDIO_PREVIEW"); stop && *stop && _wgetenv(L"ZENITH_STUDIO_SCENE")) {
+        host.runStudioPreview(stop);
+        return;
+    }
+#endif
     runGameLoop(host);
 }
 
@@ -1879,6 +1930,7 @@ inline void runGameLoop(GameType& game) {
     stdlib::NonBlockingFutureScope nonBlockingFutures;
 #ifdef _WIN32
     {
+    if (_wgetenv(L"ZENITH_STUDIO_PREVIEW")) return;
     if(activeGameWindow) throw std::runtime_error("A game event loop is already active on this thread");
     NativeWindow window;
     WindowConfig config;config.title="Zenith Game Engine";config.width=1024;config.height=576;
@@ -1906,6 +1958,7 @@ inline void runGameLoop(GameType& game) {
     try {
         if constexpr(std::is_base_of_v<Game,GameType>) game.tasks.restart();
         game.init();
+        StudioUiOverlay studioUi;
         bool previousFocus=false,firstFrame=true;
         while(!window.shouldClose()) {
             const auto frameStart=std::chrono::steady_clock::now();
@@ -1935,15 +1988,32 @@ inline void runGameLoop(GameType& game) {
                 // Studio viewports clear held input on focus loss and accept messages addressed to the child window.
                 if (!embedded || lostFocus) Input::reset();
             }
+            const auto tUpdate0 = std::chrono::steady_clock::now();
             if (window.consumeStudioStep()) game.update(1.0f / 60.0f);
             else if ((focused || embedded) && !window.studioPaused()) game.update(dt);
+            const auto tUpdate1 = std::chrono::steady_clock::now();
             if(window.shouldClose()) break;
+            float renderMs = 0.0f, uiMs = 0.0f;
             if(!window.isMinimized()) {
                 int width=std::max(1,window.getWidth()),height=std::max(1,window.getHeight());
                 glViewport(0,0,width,height);glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,width,height,0,-1,1);
                 glMatrixMode(GL_MODELVIEW);glLoadIdentity();
                 canvas.width=std::max(10,width/8);canvas.height=std::max(5,height/20);
-                game.draw(canvas);canvas.present();
+                const auto tDraw0 = std::chrono::steady_clock::now();
+                game.draw(canvas);
+                const auto tUi0 = std::chrono::steady_clock::now();
+                if (focused || embedded) studioUi.pollClick(width, height);
+                studioUi.draw(width, height);
+                const auto tUi1 = std::chrono::steady_clock::now();
+                renderMs = std::chrono::duration<float, std::milli>(tUi0 - tDraw0).count();
+                uiMs = std::chrono::duration<float, std::milli>(tUi1 - tUi0).count();
+                canvas.present();
+            }
+            const auto tFrame1 = std::chrono::steady_clock::now();
+            if constexpr (std::is_base_of_v<Game, GameType>) {
+                const float updateMs = std::chrono::duration<float, std::milli>(tUpdate1 - tUpdate0).count();
+                const float totalMs = std::chrono::duration<float, std::milli>(tFrame1 - frameStart).count();
+                game.setFrameTimings(totalMs, updateMs, renderMs, uiMs);
             }
             if (window.isStudioControlled()) game.publishStudioState();
             std::this_thread::sleep_until(frameStart+std::chrono::milliseconds(focused || embedded ? 16 : 100));

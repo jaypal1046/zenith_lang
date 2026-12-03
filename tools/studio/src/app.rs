@@ -1,3 +1,7 @@
+use crate::anim_panel::{AnimPanel, ANIM_FILE};
+use crate::input_panel::{InputPanel, INPUT_FILE};
+use crate::export_presets::{load_or_create_windows_preset, package_export_dir, ExportPreset, ExportTarget};
+use crate::profiler_panel::{FrameSample, ProfilerPanel};
 use crate::cli::{workspace_entry, Options, Result};
 use crate::diagnostics::{parse_diagnostic_line, Diagnostic};
 use crate::document::{normalized, Document};
@@ -17,6 +21,7 @@ use crate::project::{
 use crate::run_profile::{RunProfile, Target};
 use crate::recovery::Recovery;
 use crate::scene_panel::{ScenePanel, SCENE_EDITS_FILE, SCENE_FILE};
+use crate::ui_panel::{UiPanel, UI_FILE};
 use crate::session::{load_workspace_session, save_workspace_session, Layout, WorkspaceSession};
 use crate::settings::Settings;
 use crate::terminal::TerminalSession;
@@ -113,7 +118,7 @@ fn scene_workspace_rects(width: i32, bottom: i32) -> [RECT; 3] {
     let available = (right - left).max(1);
     let hierarchy_end = left + (available / 5).clamp(140, 240).min(available / 3);
     let inspector_start = right - (available / 4).clamp(168, 300).min(available / 3);
-    let pane = |left, right| RECT { left, right, top: HEADER + 12, bottom: bottom - 8 };
+    let pane = |left, right| RECT { left, right, top: HEADER + TAB_HEIGHT + 4, bottom: bottom - 8 };
     [pane(left, hierarchy_end), pane(hierarchy_end + 14, inspector_start - 14), pane(inspector_start, right)]
 }
 
@@ -131,12 +136,16 @@ enum BottomTab {
     Output,
     Terminal,
     Problems,
+    Anim,
+    Input,
+    Profiler,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BuildMode {
     Build,
     Run,
+    Preview,
 }
 
 pub struct App {
@@ -150,11 +159,20 @@ pub struct App {
     step_button: HWND,
     rig_button: HWND,
     explorer_actions: [HWND; 4], // +File, +Dir, Refresh, Collapse
-    output_actions: [HWND; 2],   // Next Err, Clear
-    term_actions: [HWND; 2],     // Clear Term, Restart Shell
-    bottom_tabs: [HWND; 4],      // Output, Terminal, Problems, Assets
-    rail: [HWND; 9],
+    output_actions: [HWND; 4],   // Next Err, Copy, Clear, Copy Error
+    term_actions: [HWND; 3],     // Copy, Clear Term, Restart Shell
+    bottom_tabs: [HWND; 7],      // Output, Terminal, Problems, Assets, Animation, Input, Profiler
+    rail: [HWND; 10],
     scene: ScenePanel,
+    ui: UiPanel,
+    anim: AnimPanel,
+    input: InputPanel,
+    profiler: ProfilerPanel,
+    scene_tab_buttons: [HWND; ids::SCENE_TAB_SLOTS],
+    scene_open_button: HWND,
+    scene_close_button: HWND,
+    scene_tabs: Vec<PathBuf>,
+    active_scene_tab: Option<usize>,
     tab_buttons: [HWND; TAB_SLOTS],
     more_tabs: HWND,
     close_tab: HWND,
@@ -219,11 +237,14 @@ pub struct App {
     build: Option<Process>,
     build_mode: BuildMode,
     build_entry: PathBuf,
+    pending_export: Option<ExportPreset>,
     run_profile: RunProfile,
     build_profile: RunProfile,
     create: Option<Process>,
     new_project: Option<(PathBuf, PathBuf)>,
     game: Option<Process>,
+    scene_preview: Option<Process>,
+    preview_watch: Option<SourceWatch>,
     rig: Option<Process>,
     test: Option<Process>,
     test_entry: Option<PathBuf>,
@@ -294,9 +315,12 @@ impl App {
         ];
         let output_actions = [
             button(ids::NEXT_ERROR, "Next Err"),
+            button(ids::COPY_OUTPUT, "Copy"),
             button(ids::CLEAR_OUTPUT, "Clear"),
+            button(ids::COPY_PROBLEMS, "Copy Error"),
         ];
         let term_actions = [
+            button(ids::COPY_TERM, "Copy"),
             button(ids::CLEAR_TERM, "Clear"),
             button(ids::RESTART_TERM, "Restart"),
         ];
@@ -305,12 +329,16 @@ impl App {
             button(ids::BOTTOM_TERMINAL, "Terminal"),
             button(ids::BOTTOM_PROBLEMS, "Problems (0)"),
             button(ids::BOTTOM_ASSETS, "Assets"),
+            button(ids::BOTTOM_ANIM, "Animation"),
+            button(ids::BOTTOM_INPUT, "Input"),
+            button(ids::BOTTOM_PROFILER, "Profiler"),
         ];
 
         let rail = [
             (ids::EXPLORER_VIEW, "Files"),
             (ids::CODE_VIEW, "Code"),
             (ids::SCENE_VIEW, "Scene"),
+            (ids::UI_VIEW, "UI"),
             (ids::RIG_VIEW, "Rig"),
             (ids::SPLIT_VIEW, "Split"),
             (ids::SEARCH_FILES, "Search"),
@@ -320,6 +348,9 @@ impl App {
         ]
         .map(|(id, label)| button(id, label));
         let tab_buttons = std::array::from_fn(|i| button(ids::TAB_START + i, ""));
+        let scene_tab_buttons = std::array::from_fn(|i| button(ids::SCENE_TAB_START + i, ""));
+        let scene_open_button = button(ids::SCENE_OPEN_LEVEL, "+ Level");
+        let scene_close_button = button(ids::SCENE_CLOSE_TAB, "×");
         let close_tab = button(ids::CLOSE_TAB, "Close tab");
         let more_tabs = button(ids::MORE_TABS, "…");
         let brand = control(
@@ -376,6 +407,7 @@ impl App {
                 | (LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS) as u32,
             ids::FILES,
         );
+        windows_sys::Win32::UI::Shell::SetWindowSubclass(files, Some(assets_list_proc), 1, 0);
 
         let font = CreateFontW(
             -16,
@@ -512,6 +544,10 @@ impl App {
         let prev_vp = SetWindowLongPtrW(rig_view, GWLP_WNDPROC, viewport_proc as *const () as isize);
         ORIG_VIEWPORT_PROC = std::mem::transmute(prev_vp);
         let scene = ScenePanel::new(window, font);
+        let ui = UiPanel::new(window, font);
+        let anim = AnimPanel::new(window, font);
+        let input = InputPanel::new(window, font);
+        let profiler = ProfilerPanel::new(window, font);
 
         for child in labels
             .into_iter()
@@ -546,6 +582,8 @@ impl App {
             ])
             .chain(rail)
             .chain(tab_buttons)
+            .chain(scene_tab_buttons)
+            .chain([scene_open_button, scene_close_button])
         {
             SendMessageW(child, WM_SETFONT, font as usize, 0);
         }
@@ -605,6 +643,15 @@ impl App {
             bottom_tabs,
             rail,
             scene,
+            ui,
+            anim,
+            input,
+            profiler,
+            scene_tab_buttons,
+            scene_open_button,
+            scene_close_button,
+            scene_tabs: Vec::new(),
+            active_scene_tab: None,
             tab_buttons,
             close_tab,
             more_tabs,
@@ -669,6 +716,7 @@ impl App {
             build: None,
             build_mode: BuildMode::Build,
             build_entry: PathBuf::new(),
+            pending_export: None,
             run_profile,
             build_profile: RunProfile::default(),
             create: None,
@@ -678,6 +726,8 @@ impl App {
             test: None,
             test_entry: None,
             runtime_slot: None,
+            scene_preview: None,
+            preview_watch: None,
             queued: false,
             source_watch: None,
             open_web: false,
@@ -780,9 +830,11 @@ impl App {
             let view_right = right + view_width;
             let bottom = self.content_bottom(h);
             let scene_workspace = self.layout == Layout::Scene;
+            let ui_workspace = self.layout == Layout::Ui;
+            let full_workspace = scene_workspace || ui_workspace;
             let assets_visible = scene_workspace && self.output_visible && self.bottom_tab == BottomTab::Assets;
             let [hierarchy, viewport, mut inspector] = scene_workspace_rects(w, bottom);
-            let output_right = if scene_workspace { inspector.left - 10 } else { w };
+            let output_right = if full_workspace { inspector.left - 10 } else { w };
 
             // Explorer sidebar
             move_to(self.labels[0], RAIL + 10, HEADER + 8, (sidebar - 115).max(30), 22);
@@ -813,7 +865,7 @@ impl App {
             for child in self.explorer_actions.into_iter().chain([
                 self.labels[0], self.search, self.files, self.generated_button,
             ]) {
-                ShowWindow(child, if assets_visible || (!scene_workspace && self.explorer_visible) { SW_SHOWNA } else { SW_HIDE });
+                ShowWindow(child, if assets_visible || (!full_workspace && self.explorer_visible) { SW_SHOWNA } else { SW_HIDE });
             }
 
             // Editor + Find/Replace bar + Gutter
@@ -879,12 +931,12 @@ impl App {
                 self.find_next,
                 self.find_close,
             ] {
-                ShowWindow(ctrl, if self.find_visible && !scene_workspace { SW_SHOWNA } else { SW_HIDE });
+                ShowWindow(ctrl, if self.find_visible && !full_workspace { SW_SHOWNA } else { SW_HIDE });
             }
             for ctrl in [self.replace_input, self.replace_one, self.replace_all] {
                 ShowWindow(
                     ctrl,
-                    if self.find_visible && self.replace_visible && !scene_workspace {
+                    if self.find_visible && self.replace_visible && !full_workspace {
                         SW_SHOWNA
                     } else {
                         SW_HIDE
@@ -911,11 +963,20 @@ impl App {
             move_to(self.bottom_tabs[0], RAIL + 8 + tab_inset, output_top + 5, 80, 23);
             move_to(self.bottom_tabs[1], RAIL + 92 + tab_inset, output_top + 5, 88, 23);
             move_to(self.bottom_tabs[2], RAIL + 184 + tab_inset, output_top + 5, 114, 23);
+            move_to(self.bottom_tabs[4], RAIL + 302 + tab_inset, output_top + 5, 92, 23);
+            move_to(self.bottom_tabs[5], RAIL + 398 + tab_inset, output_top + 5, 68, 23);
+            move_to(self.bottom_tabs[6], RAIL + 470 + tab_inset, output_top + 5, 76, 23);
             ShowWindow(self.bottom_tabs[3], if scene_workspace && self.output_visible { SW_SHOWNA } else { SW_HIDE });
-            move_to(self.output_actions[0], output_right - 178, output_top + 5, 90, 23);
-            move_to(self.output_actions[1], output_right - 82, output_top + 5, 72, 23);
-            move_to(self.term_actions[0], output_right - 166, output_top + 5, 76, 23);
-            move_to(self.term_actions[1], output_right - 84, output_top + 5, 84, 23);
+            ShowWindow(self.bottom_tabs[4], if scene_workspace && self.output_visible { SW_SHOWNA } else { SW_HIDE });
+            ShowWindow(self.bottom_tabs[5], if scene_workspace && self.output_visible { SW_SHOWNA } else { SW_HIDE });
+            ShowWindow(self.bottom_tabs[6], if scene_workspace && self.output_visible { SW_SHOWNA } else { SW_HIDE });
+            move_to(self.output_actions[0], output_right - 252, output_top + 5, 90, 23);
+            move_to(self.output_actions[1], output_right - 158, output_top + 5, 70, 23);
+            move_to(self.output_actions[2], output_right - 82, output_top + 5, 72, 23);
+            move_to(self.output_actions[3], output_right - 158, output_top + 5, 148, 23);
+            move_to(self.term_actions[0], output_right - 240, output_top + 5, 70, 23);
+            move_to(self.term_actions[1], output_right - 166, output_top + 5, 76, 23);
+            move_to(self.term_actions[2], output_right - 84, output_top + 5, 84, 23);
             let bottom_body_h = (h - STATUS_HEIGHT - output_top - 39).max(32);
             move_to(
                 self.output,
@@ -962,7 +1023,7 @@ impl App {
             move_to(self.close_tab, editor_x + code - 30, HEADER + 1, 28, TAB_HEIGHT - 3);
             self.refresh_tabs();
             for control in [self.editor.hwnd, self.gutter, self.labels[1]] {
-                ShowWindow(control, if scene_workspace { SW_HIDE } else { SW_SHOWNA });
+                ShowWindow(control, if full_workspace { SW_HIDE } else { SW_SHOWNA });
             }
 
             // Character preview and scene inspector
@@ -981,9 +1042,31 @@ impl App {
             move_to(self.rig_view, right, rig_top, view_width, bottom - rig_top);
             move_to(self.rig_button, view_right - 136, rig_title_y - 3, 136, 27);
             if scene_workspace {
+                let s_left = RAIL + 10;
+                let s_avail = (w - 12 - s_left - 110).max(120);
+                let s_tab_w = (s_avail / ids::SCENE_TAB_SLOTS as i32).clamp(90, 176);
+                for (slot, child) in self.scene_tab_buttons.into_iter().enumerate() {
+                    move_to(child, s_left + slot as i32 * s_tab_w, HEADER + 1, s_tab_w - 2, TAB_HEIGHT - 3);
+                }
+                move_to(self.scene_open_button, w - 116, HEADER + 1, 74, TAB_HEIGHT - 3);
+                move_to(self.scene_close_button, w - 38, HEADER + 1, 26, TAB_HEIGHT - 3);
+            }
+            self.refresh_scene_tabs();
+            if scene_workspace {
                 inspector.bottom = h - STATUS_HEIGHT - 8;
+                self.scene.refresh_script_properties(&self.options.root);
                 self.scene.place_workspace(hierarchy, viewport, inspector);
+                self.ui.hide();
+            } else if ui_workspace {
+                self.scene.place(None);
+                inspector.bottom = h - STATUS_HEIGHT - 8;
+                let ui_top = HEADER + 12;
+                let ui_h = RECT { top: ui_top, ..hierarchy };
+                let ui_v = RECT { top: ui_top, ..viewport };
+                let ui_i = RECT { top: ui_top, ..inspector };
+                self.ui.place_workspace(ui_h, ui_v, ui_i);
             } else {
+                self.ui.hide();
                 self.scene.place((self.layout == Layout::Split).then_some(RECT {
                     left: if dock_width == 0 { right } else { view_right + 12 },
                     top: HEADER + 9,
@@ -1008,7 +1091,7 @@ impl App {
                 ),
                 (
                     self.output_visible && self.bottom_tab == BottomTab::Output,
-                    [self.output, self.output_actions[0], self.output_actions[1]].as_slice(),
+                    [self.output, self.output_actions[0], self.output_actions[1], self.output_actions[2]].as_slice(),
                 ),
                 (
                     self.output_visible && self.bottom_tab == BottomTab::Terminal,
@@ -1017,18 +1100,37 @@ impl App {
                         self.terminal_in,
                         self.term_actions[0],
                         self.term_actions[1],
+                        self.term_actions[2],
                     ]
                     .as_slice(),
                 ),
                 (
                     self.output_visible && self.bottom_tab == BottomTab::Problems,
-                    [self.problems_list, self.output_actions[0]].as_slice(),
+                    [self.problems_list, self.output_actions[0], self.output_actions[3]].as_slice(),
                 ),
             ] {
                 for &child in children {
                     ShowWindow(child, if visible { SW_SHOWNA } else { SW_HIDE });
                 }
             }
+            self.anim.place((scene_workspace && self.output_visible && self.bottom_tab == BottomTab::Anim).then_some(RECT {
+                left: RAIL + 6,
+                top: output_top + 32,
+                right: output_right - 12,
+                bottom: output_top + 32 + bottom_body_h,
+            }));
+            self.input.place((scene_workspace && self.output_visible && self.bottom_tab == BottomTab::Input).then_some(RECT {
+                left: RAIL + 6,
+                top: output_top + 32,
+                right: output_right - 12,
+                bottom: output_top + 32 + bottom_body_h,
+            }));
+            self.profiler.place((scene_workspace && self.output_visible && self.bottom_tab == BottomTab::Profiler).then_some(RECT {
+                left: RAIL + 6,
+                top: output_top + 32,
+                right: output_right - 12,
+                bottom: output_top + 32 + bottom_body_h,
+            }));
             RedrawWindow(
                 self.window,
                 null(),
@@ -1512,7 +1614,7 @@ impl App {
             unsafe {
                 ShowWindow(
                     child,
-                    if document.is_some() && self.layout != Layout::Scene { SW_SHOWNA } else { SW_HIDE },
+                    if document.is_some() && !matches!(self.layout, Layout::Scene | Layout::Ui) { SW_SHOWNA } else { SW_HIDE },
                 );
             }
             if let Some(document) = document {
@@ -1549,6 +1651,122 @@ impl App {
                 },
             );
         }
+    }
+
+    fn refresh_scene_tabs(&self) {
+        let show = self.layout == Layout::Scene;
+        for (slot, child) in self.scene_tab_buttons.into_iter().enumerate() {
+            let tab = self.scene_tabs.get(slot).filter(|_| show);
+            unsafe { ShowWindow(child, if tab.is_some() { SW_SHOWNA } else { SW_HIDE }); }
+            if let Some(path) = tab {
+                let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                if read_text(child) != name {
+                    set_text(child, name);
+                }
+                unsafe { InvalidateRect(child, null(), 0); }
+            }
+        }
+        unsafe {
+            ShowWindow(self.scene_open_button, if show { SW_SHOWNA } else { SW_HIDE });
+            ShowWindow(self.scene_close_button, if show && self.scene_tabs.len() > 1 { SW_SHOWNA } else { SW_HIDE });
+        }
+    }
+
+    fn preview_entry(&self) -> PathBuf {
+        self.active_scene_tab
+            .and_then(|i| self.scene_tabs.get(i))
+            .filter(|p| !p.to_string_lossy().to_ascii_lowercase().ends_with(".zscene.zen"))
+            .cloned()
+            .unwrap_or_else(|| self.options.entry.clone())
+    }
+
+    fn preview_cache_dir(&self, entry: &Path) -> Option<PathBuf> {
+        use std::hash::{Hash, Hasher};
+        let mut key = std::collections::hash_map::DefaultHasher::new();
+        entry.hash(&mut key);
+        self.run_profile.working_dir.hash(&mut key);
+        self.run_profile.arguments.hash(&mut key);
+        Some(self.session.join("preview-cache").join(format!("{:016x}", key.finish())))
+    }
+
+    fn preview_cache_fresh(&self, entry: &Path, dir: &Path) -> bool {
+        let Some(stem) = entry.file_stem() else { return false; };
+        let mut exe = stem.to_os_string();
+        exe.push(".exe");
+        let exe_path = dir.join(&exe);
+        let Ok(exe_meta) = fs::metadata(&exe_path) else { return false; };
+        let Ok(exe_time) = exe_meta.modified() else { return false; };
+        let scene_edits = self.options.root.join(SCENE_EDITS_FILE);
+        for path in crate::project::project_files(&self.options.root, false).files {
+            let is_reusable = path.file_name().and_then(|n| n.to_str())
+                .is_some_and(|n| n.to_ascii_lowercase().ends_with(".zscene.zen"));
+            if path == scene_edits || is_reusable || !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("zen")) {
+                continue;
+            }
+            if let Ok(meta) = fs::metadata(&path) {
+                if meta.modified().is_ok_and(|t| t > exe_time) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn open_scene_tab(&mut self, path: PathBuf) -> Result<()> {
+        if let Some(existing) = self.scene_tabs.iter().position(|p| p == &path) {
+            return self.switch_scene_tab(existing);
+        }
+        if self.scene_tabs.len() >= ids::SCENE_TAB_SLOTS {
+            self.scene_tabs.pop();
+        }
+        self.scene_tabs.push(path);
+        let index = self.scene_tabs.len() - 1;
+        self.switch_scene_tab(index)
+    }
+
+    fn switch_scene_tab(&mut self, index: usize) -> Result<()> {
+        let Some(path) = self.scene_tabs.get(index).cloned() else { return Ok(()); };
+        self.active_scene_tab = Some(index);
+        self.refresh_scene_tabs();
+        let is_reusable = path.to_string_lossy().to_ascii_lowercase().ends_with(".zscene.zen");
+        if is_reusable {
+            if self.scene_preview.is_some() {
+                self.stop_runtime();
+            }
+            self.preview_watch = None;
+            self.scene.open_reusable_scene(&path)?;
+            set_text(self.status, "Reusable scene loaded directly.");
+            return Ok(());
+        }
+        self.scene.clear_direct_scene();
+        if let Some(cache) = self.scene_cache_path() {
+            self.scene.show_cached_for(&cache);
+        }
+        if self.game.is_none() && self.build.is_none() {
+            if let Some(dir) = self.preview_cache_dir(&path) {
+                if self.preview_cache_fresh(&path, &dir) {
+                    if let Some(stem) = path.file_stem() {
+                        let mut artifact = stem.to_os_string();
+                        artifact.push(".exe");
+                        if self.launch_scene_process(&dir, &artifact, true).is_ok() {
+                            self.preview_watch = Some(SourceWatch::new(&self.options.root, &path));
+                            set_text(self.status, "Loading cached scene preview");
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+            self.preview_watch = None;
+        }
+        Ok(())
+    }
+
+    fn close_scene_tab(&mut self) -> Result<()> {
+        let Some(active) = self.active_scene_tab else { return Ok(()); };
+        if self.scene_tabs.len() <= 1 { return Ok(()); };
+        self.scene_tabs.remove(active);
+        let next = active.min(self.scene_tabs.len() - 1);
+        self.switch_scene_tab(next)
     }
 
     fn close_tab_at(&mut self, index: usize) -> Result<()> {
@@ -1903,6 +2121,10 @@ impl App {
     }
 
     fn start_build(&mut self, mode: BuildMode) {
+        if self.build.is_some() && self.build_mode == BuildMode::Preview && mode != BuildMode::Preview {
+            self.cancel_build();
+            self.preview_watch = None;
+        }
         if self.build.is_some() {
             if mode == BuildMode::Run {
                 self.queued = true;
@@ -1916,20 +2138,42 @@ impl App {
         self.diag_index = 0;
         self.refresh_problems();
         if let Err(error) = self.begin_build(mode) {
+            if mode == BuildMode::Preview && self.scene_preview.is_none() {
+                self.scene.disconnect("Scene preview could not start. See Output or Problems.");
+            }
             self.show_build_error(&error.to_string());
         }
     }
 
     fn begin_build(&mut self, mode: BuildMode) -> Result<()> {
-        self.run_profile.validate(&self.options.root)?;
-        if self.options.entry.as_os_str().is_empty() {
+        let export_preset = (mode == BuildMode::Build).then(|| self.pending_export.as_ref()).flatten();
+        let entry = if mode == BuildMode::Preview {
+            self.preview_entry()
+        } else if let Some(p) = export_preset.filter(|p| !p.entry.is_empty()) {
+            self.options.root.join(&p.entry)
+        } else {
+            self.options.entry.clone()
+        };
+        if entry.as_os_str().is_empty() {
             return Err("Open a Zenith source file, then choose Run > Set Active File as Entry.".into());
         }
-        let entry = self.options.entry.clone();
         let candidate = self.session.join("candidate");
         remove_if_present(&candidate)?;
-        let profile = self.run_profile.clone();
-        let configuration = if mode == BuildMode::Run { "dev" } else { "release" };
+        let mut profile = self.run_profile.clone();
+        if mode == BuildMode::Preview {
+            profile.target = Target::Desktop;
+        } else if let Some(p) = export_preset {
+            profile.target = match p.target {
+                ExportTarget::WindowsDesktop => Target::Desktop,
+                ExportTarget::Web => Target::Web,
+            };
+        }
+        profile.validate(&self.options.root)?;
+        let configuration = if mode == BuildMode::Build && export_preset.is_none_or(|p| p.release_mode) {
+            "release"
+        } else {
+            "dev"
+        };
         let mut command = self.command();
         command.arg("build").arg(&entry)
             .args(["--device", profile.target.name(), "--profile", configuration])
@@ -1940,10 +2184,10 @@ impl App {
         self.build_profile = profile;
         self.log("Studio", &format!("Compiler {}", self.options.compiler.display()));
         self.build_started = Some(Instant::now());
-        set_text(self.status, if mode == BuildMode::Run {
-            "Building game"
-        } else {
-            "Building release"
+        set_text(self.status, match mode {
+            BuildMode::Run => "Building game",
+            BuildMode::Build => "Building release",
+            BuildMode::Preview => "Building Scene preview",
         });
         unsafe {
             InvalidateRect(self.run_button, null(), 0);
@@ -1966,17 +2210,24 @@ impl App {
         Ok(())
     }
 
-    fn stop_game(&mut self) {
+    fn stop_runtime(&mut self) {
         if let Some(mut game) = self.game.take() {
             game.stop();
             let _ = Process::poll(&mut Some(game), |chunk| self.append_game_output(&chunk));
         }
         if let Some(slot) = self.runtime_slot.take() {
-            let _ = remove_if_present(&self.runtime_path(slot));
+            let runtime = self.runtime_path(slot);
+            if let Some(mut preview) = self.scene_preview.take() {
+                if fs::write(runtime.join("preview-stop"), []).is_ok() {
+                    preview.wait_for_exit(Duration::from_millis(150));
+                }
+                preview.stop();
+            }
+            let _ = remove_if_present(&runtime);
         }
         self.end_game_output();
         self.paused = false;
-        self.scene.reset("Run a scene to inspect its entities.");
+        self.scene.disconnect("Refreshing the scene preview...");
         set_text(self.pause_button, "Pause");
         unsafe {
             InvalidateRect(self.run_button, null(), 0);
@@ -1994,9 +2245,10 @@ impl App {
 
     fn stop_project_tasks(&mut self) {
         self.source_watch = None;
+        self.preview_watch = None;
         self.open_web = false;
         self.cancel_build();
-        self.stop_game();
+        self.stop_runtime();
         self.clear_build_error();
         if let Some(mut test) = self.test.take() {
             test.stop();
@@ -2010,9 +2262,15 @@ impl App {
             .unwrap_or_default();
         let candidate = self.session.join("candidate");
         if !status.success() {
+            if self.build_mode == BuildMode::Preview && self.scene_preview.is_none() {
+                self.scene.disconnect("Scene preview build failed. See Output or Problems.");
+            }
             self.show_build_error(&format!("Compiler {status}{elapsed_note}"));
         } else if self.build_mode == BuildMode::Build || !self.queued {
             if let Err(error) = self.publish_build(&candidate, &elapsed_note) {
+                if self.build_mode == BuildMode::Preview && self.scene_preview.is_none() {
+                    self.scene.disconnect("Scene preview launch failed. See Output or Problems.");
+                }
                 self.show_build_error(&error.to_string());
             }
         }
@@ -2058,8 +2316,43 @@ impl App {
         self.session.join(if slot { "runtime-b" } else { "runtime-a" })
     }
 
+    fn scene_cache_path(&self) -> Option<PathBuf> {
+        use std::hash::{Hash, Hasher};
+        let mut key = std::collections::hash_map::DefaultHasher::new();
+        self.preview_entry().hash(&mut key);
+        self.run_profile.working_dir.hash(&mut key);
+        self.run_profile.arguments.hash(&mut key);
+        crate::session::workspace_storage(&self.options.root, "scene-previews", &format!("{:016x}.tsv", key.finish()))
+    }
+
+    fn stop_play(&mut self) {
+        // Reuse the running binary for the editing preview. It loads the authored scene and saved edits again.
+        if self.scene_is_visible() && self.game.is_some() && self.build.is_none()
+            && !self.build_failed && self.test.is_none()
+        {
+            if let (Some(slot), Some(stem)) = (self.runtime_slot, self.options.entry.file_stem()) {
+                let mut artifact = stem.to_os_string();
+                artifact.push(".exe");
+                match self.launch_scene_process(&self.runtime_path(slot), &artifact, true) {
+                    Ok(()) => {
+                        self.preview_watch = self.source_watch.take();
+                        set_text(self.status, "Loading scene preview");
+                        return;
+                    }
+                    Err(error) => self.log("Scene Preview", &error.to_string()),
+                }
+            }
+        }
+        self.stop_project_tasks();
+        set_text(self.status, "Stopped");
+    }
+
     fn publish_build(&mut self, candidate: &Path, elapsed_note: &str) -> Result<()> {
-        let configuration = if self.build_mode == BuildMode::Run { "dev" } else { "release" };
+        let configuration = if self.build_mode == BuildMode::Build && self.pending_export.as_ref().is_none_or(|p| p.release_mode) {
+            "release"
+        } else {
+            "dev"
+        };
         let destination = self.options.root.join("build").join(configuration);
         let artifact = if self.build_profile.target == Target::Web {
             OsString::from("index.html")
@@ -2072,12 +2365,37 @@ impl App {
             return Err(format!("Compiler output is missing: {}", artifact.to_string_lossy()).into());
         }
 
+        if self.build_mode == BuildMode::Preview {
+            if let Some(cache_dir) = self.preview_cache_dir(&self.build_entry) {
+                let _ = remove_if_present(&cache_dir);
+                if fs::create_dir_all(&cache_dir).is_ok() {
+                    if let Ok(entries) = fs::read_dir(candidate) {
+                        for entry in entries.flatten() {
+                            if entry.file_type().is_ok_and(|t| t.is_file()) {
+                                let _ = fs::copy(entry.path(), cache_dir.join(entry.file_name()));
+                            }
+                        }
+                    }
+                }
+            }
+            self.launch_scene_process(candidate, &artifact, true)?;
+            self.clear_build_error();
+            set_text(self.status, "Loading scene preview");
+            return Ok(());
+        }
+
         // The running executable is a private copy, so Windows can replace the published output.
         publish_output(candidate, &destination, &self.session.join("previous-output"))?;
         self.log("Studio", &format!("Build output {}", destination.display()));
         if self.build_mode == BuildMode::Build {
             self.clear_build_error();
-            set_text(self.status, format!("Build succeeded{elapsed_note}. Output in build/release."));
+            if let Some(preset) = self.pending_export.take() {
+                let exported = package_export_dir(&self.options.root, &destination, &preset)?;
+                self.log("Export", &format!("Packaged {} to {}", preset.name, exported.display()));
+                set_text(self.status, format!("Exported {} to {}.", preset.name, preset.output_dir));
+            } else {
+                set_text(self.status, format!("Build succeeded{elapsed_note}. Output in build/release."));
+            }
             self.refresh_problems();
             return Ok(());
         }
@@ -2090,17 +2408,24 @@ impl App {
                 set_text(self.status, "Web build updated. Refresh the game in Chrome.");
             }
             self.clear_build_error();
-            self.scene.reset("Run a desktop scene to inspect its entities.");
             return Ok(());
         }
 
+        self.launch_scene_process(&destination, &artifact, false)?;
+        self.clear_build_error();
+        set_text(self.status, format!("Desktop game launched{elapsed_note}. Watching for changes."));
+        self.refresh_problems();
+        Ok(())
+    }
+
+    fn launch_scene_process(&mut self, source: &Path, artifact: &OsStr, preview: bool) -> Result<()> {
         let slot = !self.runtime_slot.unwrap_or(true);
         let runtime = self.runtime_path(slot);
         remove_if_present(&runtime)?;
         fs::create_dir(&runtime)?;
-        let executable = runtime.join(&artifact);
-        fs::copy(destination.join(&artifact), &executable)?;
-        for file in fs::read_dir(&destination)? {
+        let executable = runtime.join(artifact);
+        fs::copy(source.join(artifact), &executable)?;
+        for file in fs::read_dir(source)? {
             let file = file?;
             if file.path().extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
                 && file.file_type()?.is_file()
@@ -2111,23 +2436,25 @@ impl App {
         let mut command = self.build_profile.launch(&executable, &self.options.root)?;
         command.env("ZENITH_STUDIO_SCENE", runtime.join(SCENE_FILE));
         command.env("ZENITH_SCENE_EDITS", self.options.root.join(SCENE_EDITS_FILE));
-        let game = match Process::start_game(&mut command) {
+        command.env_remove("ZENITH_STUDIO_PREVIEW");
+        let process = if preview {
+            command.env("ZENITH_STUDIO_PREVIEW", runtime.join("preview-stop"));
+            Process::start(&mut command)
+        } else {
+            Process::start_game(&mut command)
+        };
+        let process = match process {
             Ok(game) => game,
             Err(error) => {
                 let _ = remove_if_present(&runtime);
                 return Err(error.into());
             }
         };
-        self.stop_game();
+        self.stop_runtime();
         self.runtime_slot = Some(slot);
-        self.game = Some(game);
-        self.clear_build_error();
-        self.scene.reset("Waiting for a Zenith Scene to publish its entities.");
-        set_text(
-            self.status,
-            format!("Desktop game launched{elapsed_note}. Watching for changes."),
-        );
-        self.refresh_problems();
+        if preview { self.scene_preview = Some(process); }
+        else { self.game = Some(process); }
+        self.scene.connect(preview);
         unsafe {
             InvalidateRect(self.run_button, null(), 0);
         }
@@ -2423,7 +2750,13 @@ impl App {
             self.cancel_build();
             self.source_watch = None;
             self.open_web = false;
-            self.stop_game();
+            self.stop_runtime();
+            self.preview_watch = None;
+            self.scene.reset("Opening Scene loads a preview of your project.");
+            self.ui.reset();
+            self.anim.reset();
+            self.input.reset();
+            self.profiler.reset();
             self.clear_build_error();
         }
         self.run_profile = profile;
@@ -2542,6 +2875,7 @@ impl App {
         if let Some(recovery) = self.recovery.as_ref() { recovery.clear()?; }
         self.save_current_session();
         self.stop_project_tasks();
+        self.scene.reset("Opening Scene loads a preview of your project.");
         if let Some(mut rig) = self.rig.take() {
             rig.stop();
         }
@@ -2630,6 +2964,7 @@ impl App {
             ("Run Project", "F5", ids::RUN),
             ("Restart", "Ctrl+Shift+F5", ids::RESTART),
             ("Build Release", "Ctrl+Shift+B", ids::BUILD_PROJECT),
+            ("Export Windows Preset", "Ctrl+Shift+E", ids::EXPORT_PRESET),
             ("Stop Build, Game, or Test", "Shift+F5", ids::STOP),
             ("Run Tests", "F6", ids::TEST),
             ("Save File", "Ctrl+S", ids::SAVE),
@@ -2647,6 +2982,9 @@ impl App {
             ("Autocomplete (LSP)", "Ctrl+Space", ids::COMPLETE),
             ("Hover Type / Signature (LSP)", "F1", ids::HOVER_INFO),
             ("Problems: Focus Bottom Panel", "Ctrl+Shift+M", ids::BOTTOM_PROBLEMS),
+            ("Copy Output Console", "", ids::COPY_OUTPUT),
+            ("Copy Error / Problems", "", ids::COPY_PROBLEMS),
+            ("Copy Terminal Console", "", ids::COPY_TERM),
             ("Problems: Quick Modal", "", ids::PROBLEMS),
             ("Next Error / Diagnostic", "F8", ids::NEXT_ERROR),
             ("Jump to Matching Bracket", "Ctrl+Shift+\\", ids::JUMP_BRACKET),
@@ -3447,7 +3785,8 @@ impl App {
                 unsafe { SetFocus(self.editor.hwnd); InvalidateRect(self.gutter, null(), 0); }
             }
             ids::UNDO | ids::REDO => {
-                self.editor.undo(id == ids::REDO);
+                if self.layout == Layout::Scene { self.scene.request_history(id == ids::REDO); }
+                else { self.editor.undo(id == ids::REDO); }
                 self.editor_changed();
             }
             ids::SELECT_ALL => self.editor.select_all(),
@@ -3458,6 +3797,46 @@ impl App {
                 self.output_flushed_len = 0;
                 self.output_reset = true;
                 self.output_dirty = true;
+            }
+            ids::COPY_OUTPUT => {
+                let text = read_text(self.output);
+                if text.is_empty() {
+                    set_text(self.status, "Output console is empty.");
+                } else {
+                    copy_to_clipboard(self.window, &text);
+                    set_text(self.status, "Copied Output console to clipboard");
+                }
+            }
+            ids::COPY_PROBLEMS => {
+                let mut lines = Vec::new();
+                let banner = read_text(self.build_error);
+                if !banner.trim().is_empty() {
+                    lines.push(banner);
+                }
+                for (loc, msg, _, _, _) in &self.problems_cache {
+                    if loc.is_empty() { lines.push(msg.clone()); }
+                    else { lines.push(format!("{loc}: {msg}")); }
+                }
+                let text = if lines.is_empty() {
+                    read_text(self.output)
+                } else {
+                    lines.join("\r\n")
+                };
+                if text.trim().is_empty() {
+                    set_text(self.status, "No errors or problems to copy.");
+                } else {
+                    copy_to_clipboard(self.window, &text);
+                    set_text(self.status, "Copied error(s) to clipboard");
+                }
+            }
+            ids::COPY_TERM => {
+                let text = read_text(self.terminal_out);
+                if text.is_empty() {
+                    set_text(self.status, "Terminal console is empty.");
+                } else {
+                    copy_to_clipboard(self.window, &text);
+                    set_text(self.status, "Copied Terminal console to clipboard");
+                }
             }
             ids::CLEAR_TERM => set_text(self.terminal_out, ""),
             ids::RESTART_TERM => {
@@ -3565,6 +3944,18 @@ impl App {
                 self.bottom_tab = BottomTab::Output;
                 self.output_visible = true;
                 self.place();
+                self.pending_export = None;
+                self.start_build(BuildMode::Build);
+            }
+            ids::EXPORT_PRESET => {
+                let saved = self.save_all()?;
+                self.reload_saved_rig(&saved)?;
+                let preset = load_or_create_windows_preset(&self.options.root, &self.options.entry)?;
+                self.run_profile.target = Target::Desktop;
+                self.pending_export = Some(preset);
+                self.bottom_tab = BottomTab::Output;
+                self.output_visible = true;
+                self.place();
                 self.start_build(BuildMode::Build);
             }
             ids::SAVE => {
@@ -3573,8 +3964,7 @@ impl App {
                 }
             }
             ids::STOP => {
-                self.stop_project_tasks();
-                set_text(self.status, "Stopped");
+                self.stop_play();
             }
             ids::PAUSE => self.pause(!self.paused),
             ids::STEP => {
@@ -3645,8 +4035,33 @@ impl App {
             }
             ids::CODE_VIEW => self.set_layout(Layout::Code),
             ids::SCENE_VIEW => self.set_layout(Layout::Scene),
+            ids::UI_VIEW => self.set_layout(Layout::Ui),
             ids::RIG_VIEW => self.set_layout(Layout::Rig),
             ids::SPLIT_VIEW => self.set_layout(Layout::Split),
+            ids::UI_ADD_PANEL..=ids::UI_SAVE
+            | ids::UI_SCREEN_PRESET
+            | ids::UI_ANCHOR
+            | ids::UI_LAYOUT_MODE
+            | ids::UI_PARENT => self.ui.action(id, &self.options.root)?,
+            ids::UI_CONNECT_CLICK => {
+                let entry = self.options.entry.clone();
+                if let Some((target, line)) = self.ui.connect_click(&self.options.root, Some(entry.as_path()))? {
+                    self.open(target)?;
+                    self.set_layout(Layout::Code);
+                    self.editor.goto_line(line, Some(1));
+                    unsafe { SetFocus(self.editor.hwnd); }
+                }
+            }
+            ids::UI_SOURCE => {
+                let source = self.options.root.join(UI_FILE);
+                if source.is_file() {
+                    self.open(source)?;
+                    self.set_layout(Layout::Code);
+                    unsafe { SetFocus(self.editor.hwnd); }
+                } else {
+                    set_text(self.status, "Use Save UI to write zenith.ui.zen first.");
+                }
+            }
             ids::EXPLORER_VIEW => {
                 if self.layout == Layout::Scene {
                     self.bottom_tab = BottomTab::Assets;
@@ -3660,9 +4075,53 @@ impl App {
                 unsafe { SetFocus(if self.explorer_visible { self.files } else { self.editor.hwnd }); }
             }
             ids::SCENE_FILTER => self.scene.refresh(),
-            ids::SCENE_POSITION | ids::SCENE_LIGHT | ids::SCENE_APPLY | ids::SCENE_REVERT => {
-                if let Some(slot) = self.runtime_slot {
-                    let folder = self.runtime_path(slot);
+            ids::SCENE_UNDO | ids::SCENE_REDO => self.scene.request_history(id == ids::SCENE_REDO),
+            ids::SCENE_CAMERA_VIEW => self.scene.choose_camera(self.window, self.font),
+            ids::SCENE_SOURCE => {
+                let source = self.options.root.join(SCENE_EDITS_FILE);
+                if source.is_file() {
+                    self.open(source)?;
+                    self.set_layout(Layout::Code);
+                    unsafe { SetFocus(self.editor.hwnd); }
+                } else {
+                    set_text(self.status, "Use Apply to Scene to save the scene source first.");
+                }
+            }
+            id if (ids::SCENE_TAB_START..ids::SCENE_TAB_START + ids::SCENE_TAB_SLOTS).contains(&id) => {
+                self.switch_scene_tab(id - ids::SCENE_TAB_START)?;
+            }
+            ids::SCENE_OPEN_LEVEL => {
+                let scene_edits = self.options.root.join(SCENE_EDITS_FILE);
+                let paths = crate::project::project_files(&self.options.root, false).files;
+                let levels: Vec<PathBuf> = paths.into_iter().filter(|p| {
+                    p != &scene_edits && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zen"))
+                }).collect();
+                let entries: Vec<PickerEntry> = levels.iter().enumerate().map(|(i, p)| {
+                    let rel = p.strip_prefix(&self.options.root).unwrap_or(p).to_string_lossy().replace('\\', "/");
+                    let detail = if rel.to_ascii_lowercase().ends_with(".zscene.zen") { "Reusable Scene (Direct)" } else { "Zenith Level" };
+                    PickerEntry { label: rel, detail: detail.into(), action: PickerAction::Command(i) }
+                }).collect();
+                if let Some(PickerAction::Command(i)) = show_picker(self.window, "Open Level", "Filter levels and reusable scenes", entries, None, self.font) {
+                    self.open_scene_tab(levels[i].clone())?;
+                }
+            }
+            ids::SCENE_CLOSE_TAB => self.close_scene_tab()?,
+            ids::SCENE_ADD_ENTITY | ids::SCENE_RENAME_ENTITY | ids::SCENE_DUPLICATE_ENTITY |
+            ids::SCENE_DELETE_ENTITY | ids::SCENE_CHANGE_PARENT | ids::SCENE_SAVE_BRANCH |
+            ids::SCENE_PLACE_SCENE | ids::SCENE_ADD_COLLIDER => {
+                if let Some(folder) = self.runtime_slot.map(|slot| self.runtime_path(slot)).or_else(|| self.scene.is_direct_scene().then(|| self.session.clone())) {
+                    self.scene.edit_hierarchy(id, &folder, &self.options.root, self.window, self.font)?;
+                }
+            }
+            ids::SCENE_FRAME | ids::SCENE_FIT | ids::SCENE_HIDE | ids::SCENE_SHOW | ids::SCENE_LIGHTING |
+            ids::SCENE_MOVE_TOOL | ids::SCENE_ROTATE_TOOL | ids::SCENE_SCALE_TOOL
+            | ids::SCENE_NAVIGATE_TOOL => {
+                self.scene.viewport_tool(id);
+            }
+            ids::SCENE_PLAYER_CAMERA => self.scene.toggle_player_camera(),
+            ids::SCENE_POSITION | ids::SCENE_LIGHT | ids::SCENE_APPLY | ids::SCENE_REVERT |
+            ids::SCENE_ROTATION | ids::SCENE_SCALE | ids::SCENE_LIGHT_DIRECTION | ids::SCENE_LIGHT_SETTINGS => {
+                if let Some(folder) = self.runtime_slot.map(|slot| self.runtime_path(slot)).or_else(|| self.scene.is_direct_scene().then(|| self.session.clone())) {
                     self.scene.edit(id, &folder, self.window, self.font)?;
                 }
             }
@@ -3679,6 +4138,63 @@ impl App {
                 self.bottom_tab = BottomTab::Assets;
                 self.output_visible = true;
                 self.place();
+            }
+            ids::BOTTOM_ANIM if self.layout == Layout::Scene => {
+                self.anim.ensure_loaded(&self.options.root);
+                self.bottom_tab = BottomTab::Anim;
+                self.output_visible = true;
+                self.place();
+            }
+            ids::BOTTOM_INPUT if self.layout == Layout::Scene => {
+                self.input.ensure_loaded(&self.options.root);
+                self.bottom_tab = BottomTab::Input;
+                self.output_visible = true;
+                self.place();
+            }
+            ids::BOTTOM_PROFILER if self.layout == Layout::Scene => {
+                self.record_live_profiler_sample();
+                self.bottom_tab = BottomTab::Profiler;
+                self.output_visible = true;
+                self.place();
+            }
+            ids::PROFILER_COLLIDERS => {
+                let next = !self.profiler.show_colliders;
+                self.profiler.set_colliders_visible(next);
+                self.scene.set_show_colliders(next);
+            }
+            ids::PROFILER_SAMPLE => {
+                self.record_live_profiler_sample();
+            }
+            ids::PROFILER_RESET => {
+                self.profiler.reset();
+            }
+            ids::INPUT_ADD..=ids::INPUT_SAVE => {
+                self.input.action(id, &self.options.root)?;
+            }
+            ids::INPUT_SOURCE => {
+                let source = self.options.root.join(INPUT_FILE);
+                if source.is_file() {
+                    self.open(source)?;
+                    self.set_layout(Layout::Code);
+                    unsafe { SetFocus(self.editor.hwnd); }
+                } else {
+                    set_text(self.status, "Use Save Input to write zenith.input.zen first.");
+                }
+            }
+            ids::ANIM_ADD_KEY..=ids::ANIM_SAVE => {
+                let sel = self.scene.selected_transform_for_anim().map(|(id, n, p, r, s)| (id.to_owned(), n.to_owned(), p, r, s));
+                let sel_ref = sel.as_ref().map(|(id, n, p, r, s)| (id.as_str(), n.as_str(), *p, *r, *s));
+                self.anim.action(id, &self.options.root, sel_ref)?;
+            }
+            ids::ANIM_SOURCE => {
+                let source = self.options.root.join(ANIM_FILE);
+                if source.is_file() {
+                    self.open(source)?;
+                    self.set_layout(Layout::Code);
+                    unsafe { SetFocus(self.editor.hwnd); }
+                } else {
+                    set_text(self.status, "Use Save Anim to write zenith.animations.zen first.");
+                }
             }
             ids::BOTTOM_TERMINAL => {
                 self.bottom_tab = BottomTab::Terminal;
@@ -3729,7 +4245,13 @@ impl App {
     }
 
     fn set_layout(&mut self, layout: Layout) {
+        if layout == Layout::Ui {
+            self.ui.ensure_loaded(&self.options.root);
+        }
         if layout == Layout::Scene && self.layout != Layout::Scene {
+            if self.scene_preview.is_none() && self.game.is_none() && self.build.is_none() {
+                self.preview_watch = None;
+            }
             self.bottom_tab = BottomTab::Assets;
             self.output_visible = true;
         } else if layout != Layout::Scene && self.bottom_tab == BottomTab::Assets {
@@ -3829,13 +4351,56 @@ impl App {
     }
 
     fn poll(&mut self) -> Result<()> {
-        if let Some(slot) = self.runtime_slot.filter(|_| self.scene_is_visible() || self.scene.viewport_edit_pending()) {
+        if self.scene_is_visible() && self.scene_tabs.is_empty() && self.options.entry.is_file() {
+            self.scene_tabs.push(self.options.entry.clone());
+            self.active_scene_tab = Some(0);
+            self.refresh_scene_tabs();
+        }
+        if self.scene_is_visible() && self.scene.needs_cache() && !self.scene.is_direct_scene() {
+            if let Some(path) = self.scene_cache_path() { self.scene.show_cached(&path); }
+        }
+        if self.scene.is_direct_scene() {
+            self.scene.flush_viewport_edit(&self.session)?;
+        } else if let Some(slot) = self.runtime_slot.filter(|_| self.scene_is_visible() || self.scene.viewport_edit_pending()) {
             let folder = self.runtime_path(slot);
-            self.scene.poll(&folder.join(SCENE_FILE));
-            self.scene.flush_viewport_move(&folder)?;
+            let connected = self.scene.is_connected();
+            if self.scene.poll(&folder.join(SCENE_FILE)) && self.scene_preview.is_some() {
+                if let Some(path) = self.scene_cache_path() {
+                    if let Err(error) = self.scene.cache_snapshot(&path) { self.log("Scene Preview", &error.to_string()); }
+                }
+            }
+            if !connected && self.scene.is_connected() && self.scene_preview.is_some() && self.build.is_none() {
+                set_text(self.status, "Scene preview ready. Game stopped.");
+            }
+            self.scene.flush_viewport_edit(&folder)?;
         }
         if self.source_watch.as_mut().is_some_and(|watch| watch.poll(&self.options.root, &self.options.entry)) {
             self.start_build(BuildMode::Run);
+        }
+        let preview_entry = self.preview_entry();
+        if self.scene_is_visible() && !self.scene.is_direct_scene() && self.game.is_none() && self.build.is_none() && self.test.is_none()
+            && preview_entry.is_file()
+        {
+            let refresh = self.preview_watch.as_mut().is_none_or(|watch| watch.poll(&self.options.root, &preview_entry));
+            if refresh {
+                self.preview_watch = Some(SourceWatch::new(&self.options.root, &preview_entry));
+                if let Some(dir) = self.preview_cache_dir(&preview_entry) {
+                    if self.scene_preview.is_none() && self.preview_cache_fresh(&preview_entry, &dir) {
+                        if let Some(stem) = preview_entry.file_stem() {
+                            let mut artifact = stem.to_os_string();
+                            artifact.push(".exe");
+                            if self.launch_scene_process(&dir, &artifact, true).is_ok() {
+                                set_text(self.status, "Loading cached scene preview");
+                                return Ok(());
+                            }
+                        }
+                    }
+                }
+                if self.scene_preview.is_none() && !self.scene.has_snapshot() {
+                    self.scene.disconnect("Building the scene preview...");
+                }
+                self.start_build(BuildMode::Preview);
+            }
         }
         if Instant::now() >= self.next_disk_check {
             self.next_disk_check = Instant::now() + Duration::from_millis(750);
@@ -3863,7 +4428,14 @@ impl App {
                 }
             }
         }
+        if let Some((target_id, kf)) = self.anim.tick(0.055) {
+            self.scene.preview_anim_pose(&target_id, kf.position, kf.rotation, kf.scale);
+        }
+        if self.bottom_tab == BottomTab::Profiler && self.output_visible {
+            self.record_live_profiler_sample();
+        }
         if let Some(snap) = self.git_poller.try_take() {
+            let badge_visibility_changed = self.git.branch.is_some() != snap.branch.is_some();
             let branch_label = snap
                 .branch
                 .as_ref()
@@ -3873,7 +4445,9 @@ impl App {
                 set_text(self.git_badge, branch_label);
             }
             self.git = snap;
-            self.place();
+            if badge_visibility_changed {
+                self.place();
+            }
             unsafe {
                 InvalidateRect(self.files, null(), 0);
             }
@@ -3912,6 +4486,7 @@ impl App {
         let create_status = Process::poll(&mut self.create, |line| logs.push(("Create", line)))?;
         let build_status = Process::poll(&mut self.build, |line| logs.push(("Build", line)))?;
         let game_status = Process::poll(&mut self.game, |line| logs.push(("Game", line)))?;
+        let preview_status = Process::poll(&mut self.scene_preview, |line| logs.push(("Scene Preview", line)))?;
         let rig_status = Process::poll(&mut self.rig, |line| logs.push(("Rig", line)))?;
         let test_status = Process::poll(&mut self.test, |line| logs.push(("Test", line)))?;
         let previous_diagnostic_count = self.diagnostics.len();
@@ -3940,13 +4515,25 @@ impl App {
             self.refresh_problems();
         }
         if let Some(status) = game_status {
-            self.stop_game();
+            self.stop_runtime();
+            self.preview_watch = None;
             if !self.build_failed && self.build.is_none() && build_status.is_none() {
                 set_text(self.status, format!("Program {status}. Watching for changes."));
             }
             self.log("Game", &status.to_string());
             unsafe {
                 InvalidateRect(self.run_button, null(), 0);
+            }
+        }
+        if let Some(status) = preview_status {
+            self.stop_runtime();
+            self.log("Scene Preview", &status.to_string());
+            if status.success() {
+                self.scene.disconnect("The project entry did not open a Zenith Scene.");
+                if self.build.is_none() { set_text(self.status, "No scene preview for this entry"); }
+            } else {
+                self.scene.disconnect("Scene preview exited. See Output for details.");
+                if self.build.is_none() { set_text(self.status, "Scene preview exited. See Output."); }
             }
         }
         if let Some(status) = rig_status {
@@ -3989,10 +4576,35 @@ impl App {
         Ok(())
     }
 
+    fn record_live_profiler_sample(&mut self) {
+        let folder = self.runtime_slot.map(|slot| self.runtime_path(slot)).unwrap_or_else(|| self.session.clone());
+        let prof_path = folder.join("scene-profiler.tsv");
+        if let Ok(text) = fs::read_to_string(&prof_path) {
+            if let Some(sample) = FrameSample::from_tsv(&text) {
+                self.profiler.record_sample(sample);
+                return;
+            }
+        }
+        let (entities, colliders) = self.scene.profiler_counts();
+        self.profiler.record_sample(FrameSample {
+            total_ms: 0.0,
+            update_ms: 0.0,
+            physics_ms: 0.0,
+            render_ms: 0.0,
+            ui_ms: 0.0,
+            entities,
+            colliders,
+        });
+    }
+
     fn active_button(&self, id: usize) -> bool {
         match id {
             ids::CODE_VIEW => self.layout == Layout::Code,
             ids::SCENE_VIEW => self.layout == Layout::Scene,
+            ids::UI_VIEW => self.layout == Layout::Ui,
+            ids::SCENE_MOVE_TOOL | ids::SCENE_ROTATE_TOOL | ids::SCENE_SCALE_TOOL
+            | ids::SCENE_NAVIGATE_TOOL => self.scene.transform_tool_active(id),
+            ids::SCENE_PLAYER_CAMERA => self.scene.player_camera_active(),
             ids::RIG_VIEW => self.layout == Layout::Rig,
             ids::SPLIT_VIEW => self.layout == Layout::Split,
             ids::EXPLORER_VIEW => {
@@ -4003,18 +4615,25 @@ impl App {
             ids::TOGGLE_OUTPUT => self.output_visible,
             ids::BOTTOM_OUTPUT => self.bottom_tab == BottomTab::Output,
             ids::BOTTOM_ASSETS => self.bottom_tab == BottomTab::Assets,
+            ids::BOTTOM_ANIM => self.bottom_tab == BottomTab::Anim,
+            ids::BOTTOM_INPUT => self.bottom_tab == BottomTab::Input,
+            ids::BOTTOM_PROFILER => self.bottom_tab == BottomTab::Profiler,
+            ids::PROFILER_COLLIDERS => self.profiler.show_colliders,
             ids::BOTTOM_TERMINAL => self.bottom_tab == BottomTab::Terminal,
             ids::BOTTOM_PROBLEMS => self.bottom_tab == BottomTab::Problems,
             ids::PAUSE => self.paused,
             id if (ids::TAB_START..ids::TAB_START + TAB_SLOTS).contains(&id) => {
                 self.active == Some(self.tab_offset + id - ids::TAB_START)
             }
+            id if (ids::SCENE_TAB_START..ids::SCENE_TAB_START + ids::SCENE_TAB_SLOTS).contains(&id) => {
+                self.active_scene_tab == Some(id - ids::SCENE_TAB_START)
+            }
             _ => false,
         }
     }
 
     fn run_busy(&self) -> bool {
-        self.source_watch.is_some() || self.build.is_some() || self.test.is_some()
+        self.source_watch.is_some() || (self.build.is_some() && self.build_mode != BuildMode::Preview) || self.test.is_some()
     }
 
     fn refresh_run_control(&self) {
@@ -4048,6 +4667,7 @@ impl App {
                 (ids::RESTART, "Restart\tCtrl+Shift+F5"),
                 (ids::STOP, "Stop\tShift+F5"),
                 (ids::BUILD_PROJECT, "Build Release\tCtrl+Shift+B"),
+                (ids::EXPORT_PRESET, "Export Windows Preset\tCtrl+Shift+E"),
                 (ids::TEST, "Run Tests\tF6"),
                 (ids::RUN_CONFIGURATION, "Run Configuration…"),
             ] {
@@ -4415,7 +5035,9 @@ unsafe extern "system" fn window_proc(
             accent_soft()
         } else if id == ids::ERRORS_BADGE {
             if has_errs { theme::danger_bg() } else { surface_alt() }
-        } else if (ids::FILES..=ids::RIG).contains(&id)
+        } else if id == crate::scene_inspector::FILTER
+            || (crate::scene_inspector::FIELD_START..crate::scene_inspector::FIELD_END).contains(&id)
+            || (ids::FILES..=ids::RIG).contains(&id)
             || matches!(
                 id,
                 ids::SEARCH
@@ -4479,6 +5101,16 @@ unsafe extern "system" fn window_proc(
                     app.scene.draw_row(item, app.font, app.small_font);
                 } else if item.CtlID as usize == ids::SCENE_VIEWPORT {
                     app.scene.draw_viewport(item, app.small_font);
+                } else if item.CtlID as usize == ids::UI_LIST {
+                    app.ui.draw_row(item, app.font, app.small_font);
+                } else if item.CtlID as usize == ids::UI_CANVAS {
+                    app.ui.draw_canvas(item, app.font, app.small_font);
+                } else if item.CtlID as usize == ids::ANIM_TIMELINE {
+                    app.anim.draw_timeline(item, app.small_font);
+                } else if item.CtlID as usize == ids::INPUT_LIST {
+                    app.input.draw_row(item, app.font, app.small_font);
+                } else if item.CtlID as usize == ids::PROFILER_BARS {
+                    app.profiler.draw_bars(item, app.small_font);
                 } else if item.CtlID as usize == ids::PROBLEMS_LIST {
                     let display: Vec<(String, String)> = app
                         .problems_cache
@@ -4774,6 +5406,90 @@ unsafe extern "system" fn window_proc(
                 app.scene.viewport_input(w as u32, l);
                 Ok(())
             }
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL if app.scene_is_visible() => {
+                let viewport = app.scene.viewport_hwnd();
+                let mut bounds = RECT::default();
+                let (x, y) = client_point(l);
+                if IsWindowVisible(viewport) == 0
+                    || GetWindowRect(viewport, &mut bounds) == 0
+                    || !(bounds.left..bounds.right).contains(&x)
+                    || !(bounds.top..bounds.bottom).contains(&y)
+                {
+                    return None;
+                }
+                app.scene.viewport_input(message, w as LPARAM);
+                Ok(())
+            }
+            crate::scene_inspector::MESSAGE => {
+                if let Some(property) = crate::scene_inspector::Property::from_button(w) {
+                    let folder = app.runtime_slot.map(|slot| app.runtime_path(slot)).or_else(|| app.scene.is_direct_scene().then(|| app.session.clone()));
+                    app.scene.edit_field(property, l != 0, folder.as_deref())
+                } else if let Some(idx) = crate::scene_inspector::script_index_from_button(w) {
+                    app.scene.edit_script_property(idx, l != 0)
+                } else { Ok(()) }
+            }
+            WM_COMMAND if w >> 16 == 0 && crate::scene_inspector::script_index_from_button(w & 0xffff).is_some() => {
+                let idx = crate::scene_inspector::script_index_from_button(w & 0xffff).unwrap();
+                app.scene.edit_script_property(idx, false)
+            }
+            WM_COMMAND if w >> 16 == 0 && crate::scene_inspector::Property::from_button(w & 0xffff).is_some() => {
+                let property = crate::scene_inspector::Property::from_button(w & 0xffff).unwrap();
+                let folder = app.runtime_slot.map(|slot| app.runtime_path(slot)).or_else(|| app.scene.is_direct_scene().then(|| app.session.clone()));
+                if property.is_picker() {
+                    app.scene.pick_asset_property(property, folder.as_deref(), &app.options.root, app.window, app.font)
+                } else {
+                    app.scene.edit_field(property, false, folder.as_deref())
+                }
+            }
+            ASSET_DROP_MESSAGE => {
+                let mut res = Ok(());
+                if app.layout == Layout::Scene {
+                    if let Some(row) = app.rows.get(w) {
+                        if let Ok(rel) = row.path.strip_prefix(&app.options.root) {
+                            let rel_str = rel.to_string_lossy().replace('\\', "/");
+                            let lower = rel_str.to_ascii_lowercase();
+                            if lower.ends_with(".obj") || lower.ends_with(".zmodel") {
+                                if let Some(folder) = app.runtime_slot.map(|slot| app.runtime_path(slot)).or_else(|| app.scene.is_direct_scene().then(|| app.session.clone())) {
+                                    res = app.scene.drop_mesh_asset(&rel_str, &folder);
+                                }
+                            }
+                        }
+                    }
+                }
+                res
+            }
+            WM_COMMAND if w & 0xffff == crate::scene_inspector::FILTER && w >> 16 == EN_CHANGE as usize => {
+                app.scene.filter_fields();
+                Ok(())
+            }
+            WM_COMMAND if w >> 16 == 0 && (crate::scene_inspector::GROUP_START..crate::scene_inspector::GROUP_END).contains(&(w & 0xffff)) => {
+                app.scene.toggle_field_group(w & 0xffff);
+                Ok(())
+            }
+            crate::scene_panel::HIERARCHY_DROP_MESSAGE => {
+                if let Some(folder) = app.runtime_slot.map(|slot| app.runtime_path(slot)).or_else(|| app.scene.is_direct_scene().then(|| app.session.clone())) {
+                    app.scene.finish_hierarchy_drag(w, &folder)
+                } else { Ok(()) }
+            }
+            crate::ui_panel::CANVAS_MESSAGE => {
+                app.ui.handle_canvas_message(w, l);
+                Ok(())
+            }
+            crate::anim_panel::TIMELINE_MESSAGE => {
+                app.anim.set_time(w as f32 / 1000.0);
+                if let Some((target_id, kf)) = app.anim.current_pose() {
+                    app.scene.preview_anim_pose(&target_id, kf.position, kf.rotation, kf.scale);
+                }
+                Ok(())
+            }
+            WM_COMMAND if w & 0xffff == ids::UI_LIST && w >> 16 == LBN_SELCHANGE as usize => {
+                app.ui.select_list();
+                Ok(())
+            }
+            WM_COMMAND if w & 0xffff == ids::INPUT_LIST && w >> 16 == LBN_SELCHANGE as usize => {
+                app.input.select_list();
+                Ok(())
+            }
             WM_COMMAND if w & 0xffff == ids::SCENE_LIST
                 && matches!((w >> 16) as u32, LBN_SELCHANGE | LBN_DBLCLK) => {
                 app.scene.select(w >> 16 == LBN_DBLCLK as usize);
@@ -4940,6 +5656,45 @@ pub fn run() -> Result<()> {
                 let shift = GetKeyState(VK_SHIFT as i32) < 0;
                 let alt = GetKeyState(VK_MENU as i32) < 0;
                 let key = message.wParam as u16;
+
+                if !ctrl && !shift && !alt && key == 0x2e {
+                    let id = GetDlgCtrlID(message.hwnd) as usize;
+                    let scene = APP.with(|slot| slot.borrow().as_ref().is_some_and(|app| app.layout == Layout::Scene));
+                    if scene && matches!(id, ids::SCENE_LIST | ids::SCENE_VIEWPORT) {
+                        SendMessageW(window, WM_COMMAND, ids::SCENE_DELETE_ENTITY, 0);
+                        continue;
+                    }
+                }
+                if ctrl && !shift && !alt && key == 0x44 {
+                    let id = GetDlgCtrlID(message.hwnd) as usize;
+                    let text_field = matches!(id, ids::SCENE_FILTER | ids::SEARCH | ids::FIND_INPUT | ids::REPLACE_INPUT |
+                        ids::TERMINAL_IN | crate::scene_inspector::FILTER)
+                        || (crate::scene_inspector::FIELD_START..crate::scene_inspector::FIELD_END).contains(&id);
+                    let scene = APP.with(|slot| slot.borrow().as_ref().is_some_and(|app| app.layout == Layout::Scene));
+                    if scene && !text_field {
+                        SendMessageW(window, WM_COMMAND, ids::SCENE_DUPLICATE_ENTITY, 0);
+                        continue;
+                    }
+                }
+                if !ctrl && !shift && !alt && key == 0x71 {
+                    let id = GetDlgCtrlID(message.hwnd) as usize;
+                    let scene = APP.with(|slot| slot.borrow().as_ref().is_some_and(|app| app.layout == Layout::Scene));
+                    if scene && id == ids::SCENE_LIST {
+                        SendMessageW(window, WM_COMMAND, ids::SCENE_RENAME_ENTITY, 0);
+                        continue;
+                    }
+                }
+                if ctrl && !alt && key == 0x5a {
+                    let id = GetDlgCtrlID(message.hwnd) as usize;
+                    let text_field = matches!(id, ids::SCENE_FILTER | ids::SEARCH | ids::FIND_INPUT | ids::REPLACE_INPUT |
+                        ids::TERMINAL_IN | crate::scene_inspector::FILTER)
+                        || (crate::scene_inspector::FIELD_START..crate::scene_inspector::FIELD_END).contains(&id);
+                    let scene = APP.with(|slot| slot.borrow().as_ref().is_some_and(|app| app.layout == Layout::Scene));
+                    if scene && !text_field {
+                        SendMessageW(window, WM_COMMAND, if shift { ids::SCENE_REDO } else { ids::SCENE_UNDO }, 0);
+                        continue;
+                    }
+                }
 
                 if message.hwnd == editor && ((!ctrl && matches!(key, 0x08 | 0x2e | VK_TAB | 0x0d))
                     || (alt && matches!(key, 0x26 | 0x28))
@@ -5173,6 +5928,7 @@ pub fn run() -> Result<()> {
                     0xdb if ctrl && shift && !alt => Some(ids::FOLD_BLOCK),
                     0xdd if ctrl && shift && !alt => Some(ids::UNFOLD_BLOCK),
                     0x42 if ctrl && shift => Some(ids::BUILD_PROJECT),
+                    0x45 if ctrl && shift => Some(ids::EXPORT_PRESET),
                     0x42 if ctrl => Some(ids::EXPLORER_VIEW),
                     0x49 if ctrl && !shift && !alt => Some(ids::SCENE_VIEW),
                     0x53 if ctrl => Some(ids::SAVE),
@@ -5182,6 +5938,7 @@ pub fn run() -> Result<()> {
                     0x32 if ctrl => Some(ids::SCENE_VIEW),
                     0x33 if ctrl => Some(ids::RIG_VIEW),
                     0x34 if ctrl => Some(ids::SPLIT_VIEW),
+                    0x35 if ctrl => Some(ids::UI_VIEW),
                     _ => None,
                 };
                 if let Some(id) = shortcut {
@@ -5199,4 +5956,79 @@ pub fn run() -> Result<()> {
         DeleteObject(brush);
     }
     Ok(())
+}
+
+const ASSET_DROP_MESSAGE: u32 = WM_APP + 17;
+
+thread_local! {
+    static ASSET_DRAG: std::cell::Cell<(bool, bool, i32, i32, usize)> = const { std::cell::Cell::new((false, false, 0, 0, usize::MAX)) };
+}
+
+unsafe extern "system" fn assets_list_proc(
+    hwnd: HWND,
+    message: u32,
+    w: WPARAM,
+    l: LPARAM,
+    _: usize,
+    _: usize,
+) -> LRESULT {
+    match message {
+        WM_LBUTTONDOWN => {
+            let x = (l & 0xffff) as i16 as i32;
+            let y = ((l >> 16) & 0xffff) as i16 as i32;
+            let hit = SendMessageW(hwnd, LB_ITEMFROMPOINT, 0, (((y as u16 as u32) << 16) | (x as u16 as u32)) as isize);
+            let row = if (hit >> 16) == 0 { (hit & 0xffff) as usize } else { usize::MAX };
+            ASSET_DRAG.with(|s| s.set((true, false, x, y, row)));
+        }
+        WM_MOUSEMOVE => {
+            let x = (l & 0xffff) as i16 as i32;
+            let y = ((l >> 16) & 0xffff) as i16 as i32;
+            let dragging = ASSET_DRAG.with(|state| {
+                let (pressed, mut dragging, sx, sy, row) = state.get();
+                if !pressed || (w & 1) == 0 || row == usize::MAX {
+                    return false;
+                }
+                if !dragging && ((x - sx).abs() > 6 || (y - sy).abs() > 6) {
+                    let in_scene = APP.with(|slot| slot.borrow().as_ref().is_some_and(|app| app.layout == Layout::Scene));
+                    if in_scene {
+                        dragging = true;
+                        SetCapture(hwnd);
+                    }
+                }
+                state.set((pressed, dragging, sx, sy, row));
+                dragging
+            });
+            if dragging { return 0; }
+        }
+        WM_LBUTTONUP => {
+            let dropped = ASSET_DRAG.with(|state| {
+                let (_, dragging, _, _, row) = state.get();
+                state.set((false, false, 0, 0, usize::MAX));
+                dragging.then_some(row)
+            });
+            if let Some(row) = dropped {
+                if GetCapture() == hwnd { ReleaseCapture(); }
+                let x = (l & 0xffff) as i16 as i32;
+                let y = ((l >> 16) & 0xffff) as i16 as i32;
+                let mut pt = windows_sys::Win32::Foundation::POINT { x, y };
+                ClientToScreen(hwnd, &mut pt);
+                let over_viewport = APP.with(|slot| {
+                    slot.borrow().as_ref().is_some_and(|app| {
+                        let mut rect = RECT::default();
+                        GetWindowRect(app.scene.viewport_hwnd(), &mut rect) != 0
+                            && pt.x >= rect.left && pt.x <= rect.right && pt.y >= rect.top && pt.y <= rect.bottom
+                    })
+                });
+                if over_viewport && row != usize::MAX {
+                    PostMessageW(GetParent(hwnd), ASSET_DROP_MESSAGE, row, 0);
+                }
+                return 0;
+            }
+        }
+        WM_CAPTURECHANGED => {
+            ASSET_DRAG.with(|s| s.set((false, false, 0, 0, usize::MAX)));
+        }
+        _ => {}
+    }
+    windows_sys::Win32::UI::Shell::DefSubclassProc(hwnd, message, w, l)
 }

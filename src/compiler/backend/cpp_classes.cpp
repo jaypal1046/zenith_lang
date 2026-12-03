@@ -163,9 +163,38 @@ void CodeGenerator::generateClass(ClassDeclNode* node) {
         indent_level--;
         indent(); output << "}\n\n";
 
+        indent(); output << "void setEntityStableId(zenith::game::EntityId entity, std::string id) {\n";
+        indent_level++;
+        indent(); output << "if (!world.isAlive(entity)) {\n";
+        indent_level++;
+        indent(); output << "return;\n";
+        indent_level--;
+        indent(); output << "}\n";
+        indent(); output << "world.setStableId(entity, id);\n";
+        indent_level--;
+        indent(); output << "}\n\n";
+
+        indent(); output << "std::string entityStableId(zenith::game::EntityId entity) {\n";
+        indent_level++;
+        indent(); output << "if (const zenith::game::StableIdComponent* component = world.getStableId(entity)) {\n";
+        indent_level++;
+        indent(); output << "return component->value;\n";
+        indent_level--;
+        indent(); output << "}\n";
+        indent(); output << "return \"\";\n";
+        indent_level--;
+        indent(); output << "}\n\n";
+
         indent(); output << "zenith::game::EntityId findEntityByName(std::string name) {\n";
         indent_level++;
         indent(); output << "std::optional<zenith::game::EntityId> entity = world.findByName(name);\n";
+        indent(); output << "return entity.has_value() ? entity.value() : zenith::game::EntityId::invalid();\n";
+        indent_level--;
+        indent(); output << "}\n\n";
+
+        indent(); output << "zenith::game::EntityId findEntityByStableId(std::string id) {\n";
+        indent_level++;
+        indent(); output << "std::optional<zenith::game::EntityId> entity = world.findByStableId(id);\n";
         indent(); output << "return entity.has_value() ? entity.value() : zenith::game::EntityId::invalid();\n";
         indent_level--;
         indent(); output << "}\n\n";

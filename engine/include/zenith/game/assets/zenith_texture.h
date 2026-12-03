@@ -101,11 +101,158 @@ public:
         return texture;
     }
 
+    static DecodedBMP decodeTGA(std::istream& file, const std::string& path, std::string& error) {
+        error.clear();
+        DecodedBMP image;
+        unsigned char hdr[18]{};
+        if (!file.read(reinterpret_cast<char*>(hdr), 18)) {
+            error = "Cannot read TGA header: " + path;
+            return image;
+        }
+        const uint8_t idLen = hdr[0];
+        const uint8_t imgType = hdr[2];
+        const uint16_t w = static_cast<uint16_t>(hdr[12]) | (static_cast<uint16_t>(hdr[13]) << 8);
+        const uint16_t h = static_cast<uint16_t>(hdr[14]) | (static_cast<uint16_t>(hdr[15]) << 8);
+        const uint8_t bpp = hdr[16];
+        const bool topOrigin = (hdr[17] & 0x20) != 0;
+        if (imgType != 2 || (bpp != 24 && bpp != 32) || w == 0 || h == 0 || w > 4096 || h > 4096) {
+            error = "Unsupported TGA (requires uncompressed 24/32-bit RGB): " + path;
+            return image;
+        }
+        if (idLen > 0) file.seekg(idLen, std::ios::cur);
+        const size_t bytesPerPx = bpp / 8;
+        std::vector<unsigned char> raw(static_cast<size_t>(w) * h * bytesPerPx);
+        if (!file.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) {
+            error = "Truncated TGA pixels: " + path;
+            return image;
+        }
+        image.pixels.resize(static_cast<size_t>(w) * h * 3);
+        for (uint16_t y = 0; y < h; ++y) {
+            const uint16_t srcY = topOrigin ? (h - 1 - y) : y;
+            for (uint16_t x = 0; x < w; ++x) {
+                const size_t from = (static_cast<size_t>(srcY) * w + x) * bytesPerPx;
+                const size_t to = (static_cast<size_t>(y) * w + x) * 3;
+                image.pixels[to] = raw[from + 2];
+                image.pixels[to + 1] = raw[from + 1];
+                image.pixels[to + 2] = raw[from];
+            }
+        }
+        image.width = static_cast<int>(w);
+        image.height = static_cast<int>(h);
+        return image;
+    }
+
+#ifdef _WIN32
+    static DecodedBMP decodeWithGdiplus(const std::string& path, std::string& error) {
+        error.clear();
+        DecodedBMP image;
+        HMODULE gdiplus = LoadLibraryA("gdiplus.dll");
+        if (!gdiplus) {
+            error = "Could not load gdiplus.dll to decode image: " + path;
+            return image;
+        }
+        struct StartupInput {
+            uint32_t GdiplusVersion;
+            void* DebugEventCallback;
+            int SuppressBackgroundThread;
+            int SuppressExternalCodecs;
+        };
+        struct GpRect { int X, Y, Width, Height; };
+        struct GpBitmapData {
+            uint32_t Width, Height;
+            int32_t Stride;
+            int32_t PixelFormat;
+            void* Scan0;
+            uintptr_t Reserved;
+        };
+        using FnStartup = int(__stdcall*)(uintptr_t*, const StartupInput*, void*);
+        using FnShutdown = void(__stdcall*)(uintptr_t);
+        using FnCreateFromFile = int(__stdcall*)(const wchar_t*, void**);
+        using FnDisposeImage = int(__stdcall*)(void*);
+        using FnGetWidth = int(__stdcall*)(void*, uint32_t*);
+        using FnGetHeight = int(__stdcall*)(void*, uint32_t*);
+        using FnLockBits = int(__stdcall*)(void*, const GpRect*, uint32_t, int32_t, GpBitmapData*);
+        using FnUnlockBits = int(__stdcall*)(void*, GpBitmapData*);
+
+        auto pStartup = reinterpret_cast<FnStartup>(GetProcAddress(gdiplus, "GdiplusStartup"));
+        auto pShutdown = reinterpret_cast<FnShutdown>(GetProcAddress(gdiplus, "GdiplusShutdown"));
+        auto pCreate = reinterpret_cast<FnCreateFromFile>(GetProcAddress(gdiplus, "GdipCreateBitmapFromFile"));
+        auto pDispose = reinterpret_cast<FnDisposeImage>(GetProcAddress(gdiplus, "GdipDisposeImage"));
+        auto pWidth = reinterpret_cast<FnGetWidth>(GetProcAddress(gdiplus, "GdipGetImageWidth"));
+        auto pHeight = reinterpret_cast<FnGetHeight>(GetProcAddress(gdiplus, "GdipGetImageHeight"));
+        auto pLock = reinterpret_cast<FnLockBits>(GetProcAddress(gdiplus, "GdipBitmapLockBits"));
+        auto pUnlock = reinterpret_cast<FnUnlockBits>(GetProcAddress(gdiplus, "GdipBitmapUnlockBits"));
+        if (!pStartup || !pShutdown || !pCreate || !pDispose || !pWidth || !pHeight || !pLock || !pUnlock) {
+            FreeLibrary(gdiplus);
+            error = "Missing GDI+ entry points for image decode: " + path;
+            return image;
+        }
+        uintptr_t token = 0;
+        StartupInput si{1, nullptr, 0, 0};
+        if (pStartup(&token, &si, nullptr) != 0) {
+            FreeLibrary(gdiplus);
+            error = "GDI+ startup failed: " + path;
+            return image;
+        }
+        std::wstring wpath = std::filesystem::u8path(path).wstring();
+        void* bmp = nullptr;
+        uint32_t w = 0, h = 0;
+        if (pCreate(wpath.c_str(), &bmp) == 0 && bmp) {
+            pWidth(bmp, &w);
+            pHeight(bmp, &h);
+            if (w > 0 && h > 0 && w <= 4096 && h <= 4096) {
+                GpRect rect{0, 0, static_cast<int>(w), static_cast<int>(h)};
+                GpBitmapData data{};
+                constexpr int32_t PixelFormat24bppRGB = 0x21808;
+                if (pLock(bmp, &rect, 1 /* Read */, PixelFormat24bppRGB, &data) == 0 && data.Scan0) {
+                    image.pixels.resize(static_cast<size_t>(w) * h * 3);
+                    const auto* src = static_cast<const unsigned char*>(data.Scan0);
+                    for (uint32_t y = 0; y < h; ++y) {
+                        const unsigned char* row = src + static_cast<int64_t>(h - 1 - y) * data.Stride;
+                        for (uint32_t x = 0; x < w; ++x) {
+                            const size_t to = (static_cast<size_t>(y) * w + x) * 3;
+                            image.pixels[to] = row[x * 3 + 2];
+                            image.pixels[to + 1] = row[x * 3 + 1];
+                            image.pixels[to + 2] = row[x * 3];
+                        }
+                    }
+                    image.width = static_cast<int>(w);
+                    image.height = static_cast<int>(h);
+                    pUnlock(bmp, &data);
+                }
+            }
+            pDispose(bmp);
+        }
+        pShutdown(token);
+        FreeLibrary(gdiplus);
+        if (!image.width) {
+            error = "Cannot decode image file: " + path;
+        }
+        return image;
+    }
+#endif
+
     static DecodedBMP decodeBMPFile(const std::string& path,std::string& error) {
         try {
-            if(path.empty() || path.find('\0')!=std::string::npos) throw std::invalid_argument("Invalid BMP path");
+            if(path.empty() || path.find('\0')!=std::string::npos) throw std::invalid_argument("Invalid texture path");
+            const auto ext = std::filesystem::u8path(path).extension().string();
+            std::string lower;
+            for (char c : ext) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+            if (lower == ".tga") {
+                std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
+                return decodeTGA(file, path, error);
+            }
+            if (lower == ".bmp") {
+                std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
+                auto img = decodeBMP(file, path, error);
+                if (img.width) return img;
+            }
+#ifdef _WIN32
+            return decodeWithGdiplus(path, error);
+#else
             std::ifstream file(std::filesystem::u8path(path),std::ios::binary);
             return decodeBMP(file,path,error);
+#endif
         } catch(const std::exception& e) {error=e.what();return {};}
     }
 

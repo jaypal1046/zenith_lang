@@ -716,6 +716,15 @@ void CodeGenerator::generateFunction(FunctionNode* node) {
     }
 
     indent(); output << "}\n\n";
+    if (!is_inside_class_method && !is_main && !node->is_async &&
+        node->parameters.empty() && mapType(node->return_type.get()) == "void" && !node->is_exported) {
+        output << "#ifdef ZENITH_STUDIO_UI_H\n";
+        output << "namespace { struct _ZenUiCbReg_" << node->function_name << " {\n";
+        output << "    _ZenUiCbReg_" << node->function_name << "() { zenith::StudioUiOverlay::registerGlobalCallback(\""
+               << node->function_name << "\", &" << node->function_name << "); }\n";
+        output << "} _zen_ui_cb_reg_" << node->function_name << "; }\n";
+        output << "#endif\n\n";
+    }
 }
 
 void CodeGenerator::generateOrchestration(AgentOrchestrationNode* node) {

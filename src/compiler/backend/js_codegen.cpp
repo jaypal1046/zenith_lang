@@ -91,9 +91,12 @@ static void addBuiltinSceneMethodNames(std::unordered_set<std::string>& methods)
         "createEntity",
         "setEntityName",
         "entityName",
+        "setEntityStableId",
+        "entityStableId",
         "setEntityTag",
         "entityTag",
         "findEntityByName",
+        "findEntityByStableId",
         "findEntityByTag",
         "setParent",
         "clearParent",
@@ -2995,11 +2998,37 @@ void JSCodeGenerator::generateClass(ClassDeclNode* node) {
         indent(); output << "}\n";
 
         indent();
+        output << "setEntityStableId(entity, id) {\n";
+        indent_level++;
+        indent(); output << "if (entity) entity.stableId = id;\n";
+        indent_level--;
+        indent(); output << "}\n";
+
+        indent();
+        output << "entityStableId(entity) {\n";
+        indent_level++;
+        indent(); output << "return entity && entity.stableId ? entity.stableId : '';\n";
+        indent_level--;
+        indent(); output << "}\n";
+
+        indent();
         output << "findEntityByName(name) {\n";
         indent_level++;
         indent(); output << "for (const entity of this._zenithEntities) {\n";
         indent_level++;
         indent(); output << "if (entity.name === name) return entity;\n";
+        indent_level--;
+        indent(); output << "}\n";
+        indent(); output << "return null;\n";
+        indent_level--;
+        indent(); output << "}\n";
+
+        indent();
+        output << "findEntityByStableId(id) {\n";
+        indent_level++;
+        indent(); output << "for (const entity of this._zenithEntities) {\n";
+        indent_level++;
+        indent(); output << "if (entity.stableId === id) return entity;\n";
         indent_level--;
         indent(); output << "}\n";
         indent(); output << "return null;\n";

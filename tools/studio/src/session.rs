@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 pub enum Layout {
     Code,
     Scene,
+    Ui,
     Rig,
     Split,
 }
@@ -105,6 +106,7 @@ pub fn load_session_from_file(file: &Path) -> WorkspaceSession {
                 session.layout = match val.trim() {
                     "code" => Some(Layout::Code),
                     "scene" => Some(Layout::Scene),
+                    "ui" => Some(Layout::Ui),
                     "rig" | "game" => Some(Layout::Rig),
                     "split" => Some(Layout::Split),
                     _ => None,
@@ -155,6 +157,7 @@ pub fn save_session_to_file(file: &Path, session: &WorkspaceSession) {
         let value = match layout {
             Layout::Code => "code",
             Layout::Scene => "scene",
+            Layout::Ui => "ui",
             Layout::Rig => "rig",
             Layout::Split => "split",
         };

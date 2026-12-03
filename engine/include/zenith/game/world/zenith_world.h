@@ -41,6 +41,10 @@ struct NameComponent {
     std::string value;
 };
 
+struct StableIdComponent {
+    std::string value;
+};
+
 struct TagComponent {
     std::string value;
 };
@@ -431,6 +435,7 @@ public:
         orphanChildren(entity);
 
         names.remove(entity);
+        stableIds.remove(entity);
         tags.remove(entity);
         transforms2D.remove(entity);
         transforms3D.remove(entity);
@@ -502,6 +507,11 @@ public:
     NameComponent& addName(EntityId entity, std::string value) {
         requireAlive(entity);
         return names.assign(entity, NameComponent{std::move(value)});
+    }
+
+    StableIdComponent& setStableId(EntityId entity, std::string value) {
+        requireAlive(entity);
+        return stableIds.assign(entity, StableIdComponent{std::move(value)});
     }
 
     TagComponent& addTag(EntityId entity, std::string value) {
@@ -661,9 +671,11 @@ public:
     bool hasCamera3D(EntityId entity) const { return cameras3D.has(entity); }
     bool hasAudioListener3D(EntityId entity) const { return audioListeners3D.has(entity); }
     bool hasRelationship(EntityId entity) const { return relationships.has(entity); }
+    bool hasStableId(EntityId entity) const { return stableIds.has(entity); }
     bool hasLayerMask(EntityId entity) const { return layerMasks.has(entity); }
 
     NameComponent* getName(EntityId entity) { return names.get(entity); }
+    StableIdComponent* getStableId(EntityId entity) { return stableIds.get(entity); }
     TagComponent* getTag(EntityId entity) { return tags.get(entity); }
     Transform2D* getTransform2D(EntityId entity) { return transforms2D.get(entity); }
     Transform3D* getTransform3D(EntityId entity) { return transforms3D.get(entity); }
@@ -692,6 +704,7 @@ public:
     LayerMaskComponent* getLayerMask(EntityId entity) { return layerMasks.get(entity); }
 
     const NameComponent* getName(EntityId entity) const { return names.get(entity); }
+    const StableIdComponent* getStableId(EntityId entity) const { return stableIds.get(entity); }
     const TagComponent* getTag(EntityId entity) const { return tags.get(entity); }
     const Transform2D* getTransform2D(EntityId entity) const { return transforms2D.get(entity); }
     const Transform3D* getTransform3D(EntityId entity) const { return transforms3D.get(entity); }
@@ -730,6 +743,7 @@ public:
     void removeCapsuleCollider2D(EntityId entity) { capsuleColliders2D.remove(entity); }
     void removeBoxCollider3D(EntityId entity) { boxColliders3D.remove(entity); }
     void removeSphereCollider3D(EntityId entity) { sphereColliders3D.remove(entity); }
+    void removeCapsuleCollider3D(EntityId entity) { capsuleColliders3D.remove(entity); }
     void removeSpriteRenderer2D(EntityId entity) { spriteRenderers2D.remove(entity); }
     void removeTilemap2D(EntityId entity) { tilemaps2D.remove(entity); }
     void removeCharacter2D(EntityId entity) { characters2D.remove(entity); }
@@ -822,6 +836,98 @@ public:
         }
 
         return destroyEntity(entity);
+    }
+
+    void copyEntityComponentsFrom(const World& sourceWorld, EntityId source, EntityId target, bool preservePrimary = true) {
+        if (!sourceWorld.isAlive(source) || !isAlive(target)) {
+            return;
+        }
+        if (const NameComponent* component = sourceWorld.names.get(source)) {
+            names.assign(target, *component);
+        }
+        if (const TagComponent* component = sourceWorld.tags.get(source)) {
+            tags.assign(target, *component);
+        }
+        if (const Transform2D* component = sourceWorld.transforms2D.get(source)) {
+            transforms2D.assign(target, *component);
+        }
+        if (const Transform3D* component = sourceWorld.transforms3D.get(source)) {
+            transforms3D.assign(target, *component);
+        }
+        if (const physics::RigidBody2D* component = sourceWorld.rigidBodies2D.get(source)) {
+            rigidBodies2D.assign(target, *component);
+        }
+        if (const physics::RigidBody3D* component = sourceWorld.rigidBodies3D.get(source)) {
+            rigidBodies3D.assign(target, *component);
+        }
+        if (const physics::BoxCollider2D* component = sourceWorld.boxColliders2D.get(source)) {
+            boxColliders2D.assign(target, *component);
+        }
+        if (const physics::CircleCollider2D* component = sourceWorld.circleColliders2D.get(source)) {
+            circleColliders2D.assign(target, *component);
+        }
+        if (const physics::CapsuleCollider2D* component = sourceWorld.capsuleColliders2D.get(source)) {
+            capsuleColliders2D.assign(target, *component);
+        }
+        if (const physics::BoxCollider3D* component = sourceWorld.boxColliders3D.get(source)) {
+            boxColliders3D.assign(target, *component);
+        }
+        if (const physics::SphereCollider3D* component = sourceWorld.sphereColliders3D.get(source)) {
+            sphereColliders3D.assign(target, *component);
+        }
+        if (const physics::CapsuleCollider3D* component = sourceWorld.capsuleColliders3D.get(source)) {
+            capsuleColliders3D.assign(target, *component);
+        }
+        if (const SpriteRenderer2D* component = sourceWorld.spriteRenderers2D.get(source)) {
+            spriteRenderers2D.assign(target, *component);
+        }
+        if (const Tilemap2DComponent* component = sourceWorld.tilemaps2D.get(source)) {
+            tilemaps2D.assign(target, *component);
+        }
+        if (const Character2DComponent* component = sourceWorld.characters2D.get(source)) {
+            characters2D.assign(target, *component);
+        }
+        if (const AudioSource2DComponent* component = sourceWorld.audioSources2D.get(source)) {
+            audioSources2D.assign(target, *component);
+        }
+        if (const MeshRenderer3D* component = sourceWorld.meshRenderers3D.get(source)) {
+            meshRenderers3D.assign(target, *component);
+        }
+        if (const Character3DComponent* component = sourceWorld.characters3D.get(source)) {
+            characters3D.assign(target, *component);
+        }
+        if (const AudioSource3DComponent* component = sourceWorld.audioSources3D.get(source)) {
+            audioSources3D.assign(target, *component);
+        }
+        if (const PointLight3DComponent* component = sourceWorld.pointLights3D.get(source)) {
+            pointLights3D.assign(target, *component);
+        }
+        if (const DirectionalLight3DComponent* component = sourceWorld.directionalLights3D.get(source)) {
+            directionalLights3D.assign(target, *component);
+        }
+        if (const Camera2DComponent* component = sourceWorld.cameras2D.get(source)) {
+            Camera2DComponent camera = *component;
+            if (!preservePrimary) camera.primary = false;
+            cameras2D.assign(target, camera);
+        }
+        if (const AudioListener2DComponent* component = sourceWorld.audioListeners2D.get(source)) {
+            AudioListener2DComponent listener = *component;
+            if (!preservePrimary) listener.primary = false;
+            audioListeners2D.assign(target, listener);
+        }
+        if (const Camera3DComponent* component = sourceWorld.cameras3D.get(source)) {
+            Camera3DComponent camera = *component;
+            if (!preservePrimary) camera.primary = false;
+            cameras3D.assign(target, camera);
+        }
+        if (const AudioListener3DComponent* component = sourceWorld.audioListeners3D.get(source)) {
+            AudioListener3DComponent listener = *component;
+            if (!preservePrimary) listener.primary = false;
+            audioListeners3D.assign(target, listener);
+        }
+        if (const LayerMaskComponent* component = sourceWorld.layerMasks.get(source)) {
+            layerMasks.assign(target, *component);
+        }
     }
 
     EntityId cloneEntity(EntityId source, const std::string& entityName = "") {
@@ -981,6 +1087,16 @@ public:
             const NameComponent& component = names.componentAt(i);
             if (component.value == name) {
                 return names.entityAt(i);
+            }
+        }
+        return std::nullopt;
+    }
+
+    std::optional<EntityId> findByStableId(const std::string& id) const {
+        for (size_t i = 0; i < stableIds.size(); ++i) {
+            const StableIdComponent& component = stableIds.componentAt(i);
+            if (component.value == id) {
+                return stableIds.entityAt(i);
             }
         }
         return std::nullopt;
@@ -1568,89 +1684,7 @@ private:
     }
 
     void copyEntityComponents(EntityId source, EntityId target) {
-        if (const NameComponent* component = names.get(source)) {
-            names.assign(target, *component);
-        }
-        if (const TagComponent* component = tags.get(source)) {
-            tags.assign(target, *component);
-        }
-        if (const Transform2D* component = transforms2D.get(source)) {
-            transforms2D.assign(target, *component);
-        }
-        if (const Transform3D* component = transforms3D.get(source)) {
-            transforms3D.assign(target, *component);
-        }
-        if (const physics::RigidBody2D* component = rigidBodies2D.get(source)) {
-            rigidBodies2D.assign(target, *component);
-        }
-        if (const physics::RigidBody3D* component = rigidBodies3D.get(source)) {
-            rigidBodies3D.assign(target, *component);
-        }
-        if (const physics::BoxCollider2D* component = boxColliders2D.get(source)) {
-            boxColliders2D.assign(target, *component);
-        }
-        if (const physics::CircleCollider2D* component = circleColliders2D.get(source)) {
-            circleColliders2D.assign(target, *component);
-        }
-        if (const physics::CapsuleCollider2D* component = capsuleColliders2D.get(source)) {
-            capsuleColliders2D.assign(target, *component);
-        }
-        if (const physics::BoxCollider3D* component = boxColliders3D.get(source)) {
-            boxColliders3D.assign(target, *component);
-        }
-        if (const physics::SphereCollider3D* component = sphereColliders3D.get(source)) {
-            sphereColliders3D.assign(target, *component);
-        }
-        if (const SpriteRenderer2D* component = spriteRenderers2D.get(source)) {
-            spriteRenderers2D.assign(target, *component);
-        }
-        if (const Tilemap2DComponent* component = tilemaps2D.get(source)) {
-            tilemaps2D.assign(target, *component);
-        }
-        if (const Character2DComponent* component = characters2D.get(source)) {
-            characters2D.assign(target, *component);
-        }
-        if (const AudioSource2DComponent* component = audioSources2D.get(source)) {
-            audioSources2D.assign(target, *component);
-        }
-        if (const MeshRenderer3D* component = meshRenderers3D.get(source)) {
-            meshRenderers3D.assign(target, *component);
-        }
-        if (const Character3DComponent* component = characters3D.get(source)) {
-            characters3D.assign(target, *component);
-        }
-        if (const AudioSource3DComponent* component = audioSources3D.get(source)) {
-            audioSources3D.assign(target, *component);
-        }
-        if (const PointLight3DComponent* component = pointLights3D.get(source)) {
-            pointLights3D.assign(target, *component);
-        }
-        if (const DirectionalLight3DComponent* component = directionalLights3D.get(source)) {
-            directionalLights3D.assign(target, *component);
-        }
-        if (const Camera2DComponent* component = cameras2D.get(source)) {
-            Camera2DComponent camera = *component;
-            camera.primary = false;
-            cameras2D.assign(target, camera);
-        }
-        if (const AudioListener2DComponent* component = audioListeners2D.get(source)) {
-            AudioListener2DComponent listener = *component;
-            listener.primary = false;
-            audioListeners2D.assign(target, listener);
-        }
-        if (const Camera3DComponent* component = cameras3D.get(source)) {
-            Camera3DComponent camera = *component;
-            camera.primary = false;
-            cameras3D.assign(target, camera);
-        }
-        if (const AudioListener3DComponent* component = audioListeners3D.get(source)) {
-            AudioListener3DComponent listener = *component;
-            listener.primary = false;
-            audioListeners3D.assign(target, listener);
-        }
-        if (const LayerMaskComponent* component = layerMasks.get(source)) {
-            layerMasks.assign(target, *component);
-        }
+        copyEntityComponentsFrom(*this, source, target, false);
     }
 
     template <typename T>
@@ -1712,6 +1746,7 @@ private:
     size_t liveCount = 0;
 
     ComponentPool<NameComponent> names;
+    ComponentPool<StableIdComponent> stableIds;
     ComponentPool<TagComponent> tags;
     ComponentPool<Transform2D> transforms2D;
     ComponentPool<Transform3D> transforms3D;

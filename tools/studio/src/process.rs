@@ -206,11 +206,15 @@ impl Process {
 
     pub fn stop(&mut self) {
         if self.send_window_message(WM_CLOSE, 0) {
-            let deadline = Instant::now() + Duration::from_millis(250);
-            while Instant::now() < deadline && matches!(self.child.try_wait(), Ok(None)) {
-                thread::sleep(Duration::from_millis(15));
-            }
+            self.wait_for_exit(Duration::from_millis(250));
         }
         self.job.stop(&mut self.child);
+    }
+
+    pub fn wait_for_exit(&mut self, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+        while Instant::now() < deadline && matches!(self.child.try_wait(), Ok(None)) {
+            thread::sleep(Duration::from_millis(15));
+        }
     }
 }

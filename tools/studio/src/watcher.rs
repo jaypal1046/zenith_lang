@@ -124,8 +124,16 @@ impl SourceWatch {
         let mut paths = crate::project::project_files(root, false).files;
         let windows = root.join("windows");
         let web = root.join("web");
+        let scene_edits = root.join(crate::scene_panel::SCENE_EDITS_FILE);
+        let ui_file = root.join(crate::ui_panel::UI_FILE);
+        let anim_file = root.join(crate::anim_panel::ANIM_FILE);
+        let input_file = root.join(crate::input_panel::INPUT_FILE);
+        let export_file = root.join(crate::export_presets::EXPORT_FILE);
         paths.retain(|path| {
-            path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zen"))
+            let is_reusable_scene = path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.to_ascii_lowercase().ends_with(".zscene.zen"));
+            (path != &scene_edits && path != &ui_file && path != &anim_file && path != &input_file && path != &export_file && !is_reusable_scene && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zen")))
                 || path.starts_with(&windows)
                 || path.starts_with(&web)
         });
@@ -138,5 +146,29 @@ impl SourceWatch {
                 Some((path, metadata.modified().ok(), metadata.len()))
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_scene_edits_and_reusable_scenes() {
+        let root = std::env::temp_dir().join(format!("zenith_watch_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("scenes")).unwrap();
+        let main = root.join("main.zen");
+        let edits = root.join(crate::scene_panel::SCENE_EDITS_FILE);
+        let prefab = root.join("scenes/lamp_post.zscene.zen");
+        fs::write(&main, "Void main() {}\n").unwrap();
+        fs::write(&edits, "// ZENITH_SCENE_EDITS_V3\n").unwrap();
+        fs::write(&prefab, "// ZENITH_REUSABLE_SCENE_V1\n").unwrap();
+
+        let snap = SourceWatch::snapshot(&root, &main);
+        assert!(snap.iter().any(|(p, _, _)| p == &main));
+        assert!(!snap.iter().any(|(p, _, _)| p == &edits));
+        assert!(!snap.iter().any(|(p, _, _)| p == &prefab));
+        let _ = fs::remove_dir_all(&root);
     }
 }

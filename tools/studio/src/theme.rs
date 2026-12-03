@@ -207,6 +207,27 @@ pub mod ids {
     pub const SCENE_ADD_COLLIDER: usize = 260;
     pub const SCENE_PLAYER_CAMERA: usize = 261;
     pub const SCENE_NAVIGATE_TOOL: usize = 262;
+    pub const SCENE_2D_MODE: usize = 263;
+    pub const SCENE_CAMERA_SETTINGS: usize = 264;
+    pub const SCENE_VIEWPORT_2: usize = 265;
+    pub const SCENE_VIEWPORT_3: usize = 266;
+    pub const SCENE_VIEWPORT_4: usize = 267;
+    pub const SCENE_VIEW_LAYOUT: usize = 268;
+    pub const SCENE_TRANSFORM_TOOL: usize = 269;
+    pub const SCENE_RECT_TOOL: usize = 270;
+    pub const SCENE_PIVOT_MODE: usize = 271;
+    pub const SCENE_SPACE_MODE: usize = 272;
+    pub const SCENE_SNAP_MODE: usize = 273;
+    pub const SCENE_GRID_SETTINGS: usize = 274;
+    pub const SCENE_PICK_LOCK: usize = 275;
+    pub const SCENE_ISOLATE: usize = 276;
+    pub const SCENE_RESTORE_VIS: usize = 277;
+    pub const SCENE_DRAW_MODE: usize = 279;
+    pub const SCENE_GIZMOS: usize = 280;
+    pub const SCENE_EFFECTS: usize = 281;
+    pub const SCENE_OVERLAYS: usize = 282;
+    pub const SCENE_GAME_VIEW: usize = 283;
+    pub const SCENE_MORE_TOOLS: usize = 284;
 
     pub const UI_TITLE: usize = 650;
     pub const UI_SUMMARY: usize = 651;

@@ -73,13 +73,13 @@ pub struct ProfilerPanel {
     bars: HWND,
     details: HWND,
     pub samples: Vec<FrameSample>,
-    pub show_colliders: bool,
+    show_colliders: bool,
 }
 
 impl ProfilerPanel {
     pub unsafe fn new(window: HWND, font: HFONT) -> Self {
         let header = control(window, "STATIC", "Debug Views & Frame Profiler", 0x4000, 0);
-        let colliders_btn = control(window, "BUTTON", "Colliders: On", WS_TABSTOP | BS_OWNERDRAW as u32, ids::PROFILER_COLLIDERS);
+        let colliders_btn = control(window, "BUTTON", "Colliders: Off", WS_TABSTOP | BS_OWNERDRAW as u32, ids::PROFILER_COLLIDERS);
         let sample_btn = control(window, "BUTTON", "Sample Frame", WS_TABSTOP | BS_OWNERDRAW as u32, ids::PROFILER_SAMPLE);
         let reset_btn = control(window, "BUTTON", "Reset", WS_TABSTOP | BS_OWNERDRAW as u32, ids::PROFILER_RESET);
         let bars = control(window, "STATIC", "", 0x000d /* SS_OWNERDRAW */, ids::PROFILER_BARS);
@@ -100,7 +100,7 @@ impl ProfilerPanel {
             bars,
             details,
             samples: Vec::new(),
-            show_colliders: true,
+            show_colliders: false,
         };
         for c in obj.controls() {
             SendMessageW(c, WM_SETFONT, font as usize, 0);
@@ -171,6 +171,9 @@ impl ProfilerPanel {
     }
 
     pub fn set_colliders_visible(&mut self, visible: bool) {
+        if self.show_colliders == visible {
+            return;
+        }
         self.show_colliders = visible;
         set_text(self.colliders_btn, if visible { "Colliders: On" } else { "Colliders: Off" });
         self.sync_ui();

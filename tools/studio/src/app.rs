@@ -1055,7 +1055,7 @@ impl App {
             if scene_workspace {
                 inspector.bottom = h - STATUS_HEIGHT - 8;
                 self.scene.refresh_script_properties(&self.options.root);
-                self.scene.place_workspace(hierarchy, viewport, inspector);
+                self.scene.place_workspace(hierarchy, viewport, inspector, self.font);
                 self.ui.hide();
             } else if ui_workspace {
                 self.scene.place(None);
@@ -1592,7 +1592,9 @@ impl App {
         }
         if previous_editor != self.editor.hwnd {
             self.place();
-            unsafe { ShowWindow(self.editor.hwnd, SW_SHOW); SetFocus(self.editor.hwnd); }
+            if !matches!(self.layout, Layout::Scene | Layout::Ui) {
+                unsafe { SetFocus(self.editor.hwnd); }
+            }
         }
     }
 
@@ -4076,9 +4078,12 @@ impl App {
             }
             ids::SCENE_FILTER => self.scene.refresh(),
             ids::SCENE_UNDO | ids::SCENE_REDO => self.scene.request_history(id == ids::SCENE_REDO),
-            ids::SCENE_CAMERA_VIEW => self.scene.choose_camera(self.window, self.font),
+            ids::SCENE_CAMERA_VIEW => {
+                self.scene.choose_camera(self.window, self.font);
+                self.place();
+            }
             ids::SCENE_SOURCE => {
-                let source = self.options.root.join(SCENE_EDITS_FILE);
+                let source = self.scene.source_path().unwrap_or_else(|| self.options.root.join(SCENE_EDITS_FILE));
                 if source.is_file() {
                     self.open(source)?;
                     self.set_layout(Layout::Code);
@@ -4115,10 +4120,42 @@ impl App {
             }
             ids::SCENE_FRAME | ids::SCENE_FIT | ids::SCENE_HIDE | ids::SCENE_SHOW | ids::SCENE_LIGHTING |
             ids::SCENE_MOVE_TOOL | ids::SCENE_ROTATE_TOOL | ids::SCENE_SCALE_TOOL
-            | ids::SCENE_NAVIGATE_TOOL => {
+            | ids::SCENE_RECT_TOOL | ids::SCENE_TRANSFORM_TOOL | ids::SCENE_NAVIGATE_TOOL => {
                 self.scene.viewport_tool(id);
             }
-            ids::SCENE_PLAYER_CAMERA => self.scene.toggle_player_camera(),
+            ids::SCENE_PLAYER_CAMERA => {
+                let folder = self.runtime_slot.map(|slot| self.runtime_path(slot)).or_else(|| self.scene.is_direct_scene().then(|| self.session.clone()));
+                self.scene.choose_player_camera(self.window, self.font, folder.as_deref())?;
+            }
+            ids::SCENE_2D_MODE => self.scene.toggle_2d_mode(),
+            ids::SCENE_CAMERA_SETTINGS => self.scene.edit_camera_settings(self.window, self.font)?,
+            ids::SCENE_VIEW_LAYOUT => {
+                self.scene.cycle_view_layout();
+                self.place();
+            }
+            ids::SCENE_MORE_TOOLS => {
+                if let Some(tool) = self.scene.choose_more_tools(self.window, self.font) {
+                    self.click(tool)?;
+                }
+            }
+            ids::SCENE_PIVOT_MODE => self.scene.toggle_pivot_mode(),
+            ids::SCENE_SPACE_MODE => self.scene.toggle_space_mode(),
+            ids::SCENE_SNAP_MODE => self.scene.cycle_snap_mode(),
+            ids::SCENE_GRID_SETTINGS => self.scene.edit_grid_and_snap(self.window, self.font)?,
+            ids::SCENE_PICK_LOCK => self.scene.toggle_pick_lock(),
+            ids::SCENE_ISOLATE => self.scene.toggle_isolate(),
+            ids::SCENE_RESTORE_VIS => self.scene.restore_visibility(),
+            ids::SCENE_DRAW_MODE => self.scene.choose_draw_mode(self.window, self.font),
+            ids::SCENE_GIZMOS => {
+                self.scene.choose_gizmos(self.window, self.font);
+                self.profiler.set_colliders_visible(self.scene.show_colliders());
+            }
+            ids::SCENE_EFFECTS => self.scene.choose_effects(self.window, self.font),
+            ids::SCENE_OVERLAYS => self.scene.choose_overlays(self.window, self.font),
+            ids::SCENE_GAME_VIEW => {
+                self.scene.choose_game_view(self.window, self.font);
+                self.place();
+            }
             ids::SCENE_POSITION | ids::SCENE_LIGHT | ids::SCENE_APPLY | ids::SCENE_REVERT |
             ids::SCENE_ROTATION | ids::SCENE_SCALE | ids::SCENE_LIGHT_DIRECTION | ids::SCENE_LIGHT_SETTINGS => {
                 if let Some(folder) = self.runtime_slot.map(|slot| self.runtime_path(slot)).or_else(|| self.scene.is_direct_scene().then(|| self.session.clone())) {
@@ -4158,9 +4195,9 @@ impl App {
                 self.place();
             }
             ids::PROFILER_COLLIDERS => {
-                let next = !self.profiler.show_colliders;
-                self.profiler.set_colliders_visible(next);
+                let next = !self.scene.show_colliders();
                 self.scene.set_show_colliders(next);
+                self.profiler.set_colliders_visible(next);
             }
             ids::PROFILER_SAMPLE => {
                 self.record_live_profiler_sample();
@@ -4603,8 +4640,15 @@ impl App {
             ids::SCENE_VIEW => self.layout == Layout::Scene,
             ids::UI_VIEW => self.layout == Layout::Ui,
             ids::SCENE_MOVE_TOOL | ids::SCENE_ROTATE_TOOL | ids::SCENE_SCALE_TOOL
-            | ids::SCENE_NAVIGATE_TOOL => self.scene.transform_tool_active(id),
+            | ids::SCENE_RECT_TOOL | ids::SCENE_TRANSFORM_TOOL | ids::SCENE_NAVIGATE_TOOL => self.scene.transform_tool_active(id),
             ids::SCENE_PLAYER_CAMERA => self.scene.player_camera_active(),
+            ids::SCENE_2D_MODE => self.scene.is_2d_mode(),
+            ids::SCENE_PIVOT_MODE => self.scene.is_center_pivot(),
+            ids::SCENE_SPACE_MODE => self.scene.is_global_space(),
+            ids::SCENE_SNAP_MODE => self.scene.is_snap_enabled(),
+            ids::SCENE_GAME_VIEW => self.scene.game_view_active(),
+            ids::SCENE_PICK_LOCK => self.scene.has_unpickable(),
+            ids::SCENE_ISOLATE => self.scene.is_isolated(),
             ids::RIG_VIEW => self.layout == Layout::Rig,
             ids::SPLIT_VIEW => self.layout == Layout::Split,
             ids::EXPLORER_VIEW => {
@@ -4618,7 +4662,7 @@ impl App {
             ids::BOTTOM_ANIM => self.bottom_tab == BottomTab::Anim,
             ids::BOTTOM_INPUT => self.bottom_tab == BottomTab::Input,
             ids::BOTTOM_PROFILER => self.bottom_tab == BottomTab::Profiler,
-            ids::PROFILER_COLLIDERS => self.profiler.show_colliders,
+            ids::PROFILER_COLLIDERS => self.scene.show_colliders(),
             ids::BOTTOM_TERMINAL => self.bottom_tab == BottomTab::Terminal,
             ids::BOTTOM_PROBLEMS => self.bottom_tab == BottomTab::Problems,
             ids::PAUSE => self.paused,
@@ -5086,6 +5130,12 @@ unsafe extern "system" fn window_proc(
                 app.place();
                 Ok(())
             }
+            WM_TIMER if w == 2 => {
+                if app.scene_is_visible() {
+                    app.scene.tick_smoothing(0.016);
+                }
+                Ok(())
+            }
             WM_TIMER => app.poll(),
             WM_DRAWITEM => {
                 let item = &*(l as *const DRAWITEMSTRUCT);
@@ -5099,8 +5149,8 @@ unsafe extern "system" fn window_proc(
                     );
                 } else if item.CtlID as usize == ids::SCENE_LIST {
                     app.scene.draw_row(item, app.font, app.small_font);
-                } else if item.CtlID as usize == ids::SCENE_VIEWPORT {
-                    app.scene.draw_viewport(item, app.small_font);
+                } else if let Some(index) = app.scene.viewport_index_for_ctl(item.CtlID as usize) {
+                    app.scene.draw_viewport_at(index, item, app.small_font);
                 } else if item.CtlID as usize == ids::UI_LIST {
                     app.ui.draw_row(item, app.font, app.small_font);
                 } else if item.CtlID as usize == ids::UI_CANVAS {
@@ -5403,21 +5453,15 @@ unsafe extern "system" fn window_proc(
                 app.editor_context_menu(x, y)
             }
             crate::scene_viewport::MESSAGE => {
-                app.scene.viewport_input(w as u32, l);
+                app.scene.viewport_input_at(w >> 16, (w & 0xffff) as u32, l);
                 Ok(())
             }
             WM_MOUSEWHEEL | WM_MOUSEHWHEEL if app.scene_is_visible() => {
-                let viewport = app.scene.viewport_hwnd();
-                let mut bounds = RECT::default();
                 let (x, y) = client_point(l);
-                if IsWindowVisible(viewport) == 0
-                    || GetWindowRect(viewport, &mut bounds) == 0
-                    || !(bounds.left..bounds.right).contains(&x)
-                    || !(bounds.top..bounds.bottom).contains(&y)
-                {
+                let Some(index) = app.scene.viewport_at_screen_point(x, y) else {
                     return None;
-                }
-                app.scene.viewport_input(message, w as LPARAM);
+                };
+                app.scene.viewport_input_at(index, message, w as LPARAM);
                 Ok(())
             }
             crate::scene_inspector::MESSAGE => {
@@ -5451,6 +5495,10 @@ unsafe extern "system" fn window_proc(
                             if lower.ends_with(".obj") || lower.ends_with(".zmodel") {
                                 if let Some(folder) = app.runtime_slot.map(|slot| app.runtime_path(slot)).or_else(|| app.scene.is_direct_scene().then(|| app.session.clone())) {
                                     res = app.scene.drop_mesh_asset(&rel_str, &folder);
+                                }
+                            } else if lower.ends_with(".zscene.zen") {
+                                if let Some(folder) = app.runtime_slot.map(|slot| app.runtime_path(slot)).or_else(|| app.scene.is_direct_scene().then(|| app.session.clone())) {
+                                    res = app.scene.drop_reusable_scene(&rel_str, &folder);
                                 }
                             }
                         }
@@ -5621,9 +5669,27 @@ pub fn run() -> Result<()> {
         apply_dark_scrollbars(window);
         ShowWindow(window, SW_MAXIMIZE);
         SetTimer(window, 1, 55, None);
+        SetTimer(window, 2, 16, None);
 
         let mut message = MSG::default();
         while GetMessageW(&mut message, null_mut(), 0, 0) > 0 {
+            if matches!(message.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
+                let (x, y) = client_point(message.lParam);
+                let handled = APP.with(|slot| {
+                    if let Ok(mut borrow) = slot.try_borrow_mut() {
+                        if let Some(app) = borrow.as_mut() {
+                            if app.scene_is_visible() {
+                                if let Some(index) = app.scene.viewport_at_screen_point(x, y) {
+                                    app.scene.viewport_input_at(index, message.message, message.wParam as LPARAM);
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                    false
+                });
+                if handled { continue; }
+            }
             if message.message == WM_SYSKEYDOWN && GetKeyState(VK_MENU as i32) < 0 {
                 let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
                 let shift = GetKeyState(VK_SHIFT as i32) < 0;
@@ -5684,14 +5750,15 @@ pub fn run() -> Result<()> {
                         continue;
                     }
                 }
-                if ctrl && !alt && key == 0x5a {
+                if ctrl && !alt && (key == 0x5a || (!shift && key == 0x59)) {
                     let id = GetDlgCtrlID(message.hwnd) as usize;
                     let text_field = matches!(id, ids::SCENE_FILTER | ids::SEARCH | ids::FIND_INPUT | ids::REPLACE_INPUT |
                         ids::TERMINAL_IN | crate::scene_inspector::FILTER)
                         || (crate::scene_inspector::FIELD_START..crate::scene_inspector::FIELD_END).contains(&id);
                     let scene = APP.with(|slot| slot.borrow().as_ref().is_some_and(|app| app.layout == Layout::Scene));
                     if scene && !text_field {
-                        SendMessageW(window, WM_COMMAND, if shift { ids::SCENE_REDO } else { ids::SCENE_UNDO }, 0);
+                        let cmd = if key == 0x59 || shift { ids::SCENE_REDO } else { ids::SCENE_UNDO };
+                        SendMessageW(window, WM_COMMAND, cmd, 0);
                         continue;
                     }
                 }
@@ -6014,9 +6081,7 @@ unsafe extern "system" fn assets_list_proc(
                 ClientToScreen(hwnd, &mut pt);
                 let over_viewport = APP.with(|slot| {
                     slot.borrow().as_ref().is_some_and(|app| {
-                        let mut rect = RECT::default();
-                        GetWindowRect(app.scene.viewport_hwnd(), &mut rect) != 0
-                            && pt.x >= rect.left && pt.x <= rect.right && pt.y >= rect.top && pt.y <= rect.bottom
+                        app.scene.viewport_at_screen_point(pt.x, pt.y).is_some()
                     })
                 });
                 if over_viewport && row != usize::MAX {

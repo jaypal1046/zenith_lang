@@ -7,12 +7,12 @@ use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
-use std::ptr::null;
+use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::Controls::{DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetCapture, ReleaseCapture, SetCapture, SetFocus};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, GetCapture, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -25,6 +25,12 @@ const ENTITY_LIMIT: usize = 1024;
 const STATIC_END_ELLIPSIS: u32 = 0x4000;
 const STATIC_OWNER_DRAW: u32 = 0x000d;
 const STATIC_NOTIFY: u32 = 0x0100;
+const PRIMARY_VIEW_TOOLS: [usize; 12] = [
+    ids::SCENE_NAVIGATE_TOOL, ids::SCENE_MOVE_TOOL, ids::SCENE_ROTATE_TOOL,
+    ids::SCENE_SCALE_TOOL, ids::SCENE_FRAME, ids::SCENE_FIT, ids::SCENE_UNDO,
+    ids::SCENE_REDO, ids::SCENE_CAMERA_VIEW, ids::SCENE_VIEW_LAYOUT,
+    ids::SCENE_SNAP_MODE, ids::SCENE_MORE_TOOLS,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct EntityId(u32, u32);
@@ -518,6 +524,15 @@ struct SceneRow {
     expanded: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewLayout {
+    #[default]
+    Single,
+    Split,
+    Quad,
+    GameSplit,
+}
+
 pub struct ScenePanel {
     title: HWND,
     summary: HWND,
@@ -530,12 +545,16 @@ pub struct ScenePanel {
     fields_pending: Option<(EntityId, Property)>,
     fields_error: Option<&'static str>,
     actions: [HWND; 8],
-    view_tools: [HWND; 15],
+    view_tools: [HWND; 33],
     hierarchy_tools: [HWND; 7],
     pending_selection: Option<String>,
     viewport_window: HWND,
+    extra_viewport_windows: [HWND; 3],
     viewport_caption: HWND,
     viewport: Viewport,
+    extra_viewports: [Viewport; 3],
+    view_layout: ViewLayout,
+    active_view: usize,
     queued_edit: Option<ViewEdit>,
     queued_drag: u64,
     drag: u64,
@@ -624,13 +643,31 @@ impl ScenePanel {
             (ids::SCENE_MOVE_TOOL, "Move"),
             (ids::SCENE_ROTATE_TOOL, "Rotate"),
             (ids::SCENE_SCALE_TOOL, "Scale"),
+            (ids::SCENE_RECT_TOOL, "Rect"),
+            (ids::SCENE_TRANSFORM_TOOL, "Transform"),
             (ids::SCENE_UNDO, "Undo"),
             (ids::SCENE_REDO, "Redo"),
             (ids::SCENE_CAMERA_VIEW, "View"),
             (ids::SCENE_SOURCE, "Source"),
             (ids::SCENE_PLAYER_CAMERA, "Player Cam"),
             (ids::SCENE_ADD_COLLIDER, "+ Collider"),
+            (ids::SCENE_2D_MODE, "2D"),
+            (ids::SCENE_CAMERA_SETTINGS, "Cam Settings"),
+            (ids::SCENE_VIEW_LAYOUT, "1 View"),
+            (ids::SCENE_PIVOT_MODE, "Pivot"),
+            (ids::SCENE_SPACE_MODE, "Local"),
+            (ids::SCENE_SNAP_MODE, "Snap Off"),
+            (ids::SCENE_GRID_SETTINGS, "Grid/Snap"),
+            (ids::SCENE_PICK_LOCK, "Lock Pick"),
+            (ids::SCENE_ISOLATE, "Isolate"),
+            (ids::SCENE_RESTORE_VIS, "Restore Vis"),
+            (ids::SCENE_DRAW_MODE, "Shaded"),
+            (ids::SCENE_GIZMOS, "Gizmos"),
+            (ids::SCENE_EFFECTS, "Effects"),
+            (ids::SCENE_OVERLAYS, "Overlays"),
+            (ids::SCENE_GAME_VIEW, "Game View"),
             (ids::SCENE_NAVIGATE_TOOL, "Navigate"),
+            (ids::SCENE_MORE_TOOLS, "More Tools"),
         ].map(|(id, label)| control(window, "BUTTON", label, WS_TABSTOP | BS_OWNERDRAW as u32, id));
         let hierarchy_tools = [
             (ids::SCENE_ADD_ENTITY, "Add Entity"),
@@ -642,8 +679,16 @@ impl ScenePanel {
             (ids::SCENE_PLACE_SCENE, "Place Scene"),
         ].map(|(id, title)| control(window, "BUTTON", title, WS_TABSTOP | BS_OWNERDRAW as u32, id));
         let viewport_window = control(window, "STATIC", "", WS_TABSTOP | STATIC_OWNER_DRAW | STATIC_NOTIFY, ids::SCENE_VIEWPORT);
+        let extra_viewport_windows = [
+            ids::SCENE_VIEWPORT_2,
+            ids::SCENE_VIEWPORT_3,
+            ids::SCENE_VIEWPORT_4,
+        ].map(|id| control(window, "STATIC", "", WS_TABSTOP | STATIC_OWNER_DRAW | STATIC_NOTIFY, id));
         let viewport_caption = control(window, "STATIC", "Live Scene", STATIC_END_ELLIPSIS, ids::SCENE_VIEWPORT_CAPTION);
-        windows_sys::Win32::UI::Shell::SetWindowSubclass(viewport_window, Some(scene_viewport::mouse_proc), 1, 0);
+        windows_sys::Win32::UI::Shell::SetWindowSubclass(viewport_window, Some(scene_viewport::mouse_proc), 0, 0);
+        for (i, hwnd) in extra_viewport_windows.iter().enumerate() {
+            windows_sys::Win32::UI::Shell::SetWindowSubclass(*hwnd, Some(scene_viewport::mouse_proc), i + 1, 0);
+        }
         let panel = Self {
             title,
             summary,
@@ -660,8 +705,12 @@ impl ScenePanel {
             hierarchy_tools,
             pending_selection: None,
             viewport_window,
+            extra_viewport_windows,
             viewport_caption,
             viewport: Viewport::default(),
+            extra_viewports: std::array::from_fn(|_| Viewport::default()),
+            view_layout: ViewLayout::Single,
+            active_view: 0,
             queued_edit: None,
             queued_drag: 0,
             drag: 0,
@@ -700,7 +749,11 @@ impl ScenePanel {
             self.details,
             self.viewport_window,
             self.viewport_caption,
-        ].into_iter().chain(self.actions).chain(self.view_tools).chain(self.hierarchy_tools)
+        ].into_iter()
+            .chain(self.extra_viewport_windows)
+            .chain(self.actions)
+            .chain(self.view_tools)
+            .chain(self.hierarchy_tools)
     }
 
     pub fn place(&mut self, area: Option<RECT>) {
@@ -745,13 +798,16 @@ impl ScenePanel {
                 }
             }
             for child in self.controls() {
-                ShowWindow(child, if area.is_some() && child != self.viewport_caption && !self.view_tools.contains(&child)
+                ShowWindow(child, if area.is_some()
+                    && child != self.viewport_caption
+                    && !self.extra_viewport_windows.contains(&child)
+                    && !self.view_tools.contains(&child)
                     && !self.hierarchy_tools.contains(&child) { SW_SHOWNA } else { SW_HIDE });
             }
         }
     }
 
-    pub fn place_workspace(&mut self, hierarchy: RECT, viewport: RECT, inspector: RECT) {
+    pub fn place_workspace(&mut self, hierarchy: RECT, viewport: RECT, inspector: RECT, font: HFONT) {
         let place = |control, area: RECT| unsafe {
             MoveWindow(control, area.left, area.top, (area.right - area.left).max(1),
                        (area.bottom - area.top).max(1), 1);
@@ -780,32 +836,37 @@ impl ScenePanel {
             place(*button, band(RECT { left: x, right, ..hierarchy }, 131, 154));
         }
         place(self.list, RECT { top: hierarchy.top + 160, ..hierarchy });
-        let widths = [53, 55, 47, 65, 94];
-        let x = viewport.right - widths.iter().sum::<i32>() - 20;
-        place(self.viewport_caption, band(RECT { right: x - 5, ..viewport }, 0, 23));
-        let mut x = x.max(viewport.left);
-        for (tool, width) in self.view_tools.into_iter().zip(widths) {
-            let right = (x + width).min(viewport.right);
-            if right > x {
-                place(tool, band(RECT { left: x, right, ..viewport }, 0, 23));
+        place(self.viewport_caption, band(viewport, 0, 23));
+        let toolbar_height = self.place_view_tools(viewport, font);
+        let view_area = RECT { top: viewport.top + toolbar_height, ..viewport };
+        let gap = 4;
+        let vw = (view_area.right - view_area.left).max(1);
+        let vh = (view_area.bottom - view_area.top).max(1);
+        let half_w = ((vw - gap) / 2).max(1);
+        let half_h = ((vh - gap) / 2).max(1);
+        let panes: [Option<RECT>; 4] = match self.view_layout {
+            ViewLayout::Single => [Some(view_area), None, None, None],
+            ViewLayout::Split | ViewLayout::GameSplit => [
+                Some(RECT { right: view_area.left + half_w, ..view_area }),
+                Some(RECT { left: view_area.left + half_w + gap, ..view_area }),
+                None,
+                None,
+            ],
+            ViewLayout::Quad => [
+                Some(RECT { right: view_area.left + half_w, bottom: view_area.top + half_h, ..view_area }),
+                Some(RECT { left: view_area.left + half_w + gap, bottom: view_area.top + half_h, ..view_area }),
+                Some(RECT { right: view_area.left + half_w, top: view_area.top + half_h + gap, ..view_area }),
+                Some(RECT { left: view_area.left + half_w + gap, top: view_area.top + half_h + gap, ..view_area }),
+            ],
+        };
+        for (i, pane) in panes.into_iter().enumerate() {
+            let hwnd = self.viewport_hwnd_at(i);
+            if let Some(r) = pane {
+                place(hwnd, r);
             } else {
-                unsafe { ShowWindow(tool, SW_HIDE); }
+                unsafe { ShowWindow(hwnd, SW_HIDE); }
             }
-            x += width + 4;
         }
-        let tools = &self.view_tools[5..];
-        let width = (viewport.right - viewport.left).max(1);
-        let columns = (width as usize / 65).clamp(1, tools.len());
-        let tool_width = (width / columns as i32).min(92);
-        let (navigate, editing_tools) = tools.split_last().unwrap();
-        let order = std::iter::once(navigate).chain(editing_tools);
-        for (i, tool) in order.enumerate() {
-            let x = viewport.left + (i % columns) as i32 * tool_width;
-            let top = 28 + (i / columns) as i32 * 27;
-            place(*tool, band(RECT { left: x, right: x + tool_width - 4, ..viewport }, top, top + 23));
-        }
-        let toolbar_height = 29 + tools.len().div_ceil(columns) as i32 * 27;
-        place(self.viewport_window, RECT { top: viewport.top + toolbar_height, ..viewport });
         place(self.inspector, band(inspector, 0, 23));
         self.fields.place(Some(RECT { top: inspector.top + 28, bottom: inspector.bottom - 36, ..inspector }), self.details);
         let column = ((inspector.right - inspector.left - 6) / 2).max(1);
@@ -817,10 +878,74 @@ impl ScenePanel {
         }
     }
 
+    fn place_view_tools(&self, area: RECT, font: HFONT) -> i32 {
+        unsafe {
+            for tool in self.view_tools {
+                if !PRIMARY_VIEW_TOOLS.contains(&(GetDlgCtrlID(tool) as usize)) {
+                    ShowWindow(tool, SW_HIDE);
+                }
+            }
+            let parent = GetParent(self.viewport_window);
+            let dc = GetDC(parent);
+            let old_font = if dc.is_null() { null_mut() } else { SelectObject(dc, font) };
+            let available = (area.right - area.left).max(1);
+            let mut x = area.left;
+            let mut top = 28;
+            for id in PRIMARY_VIEW_TOOLS {
+                let tool = GetDlgItem(parent, id as i32);
+                let label = match id {
+                    ids::SCENE_VIEW_LAYOUT => "Scene+Game".to_owned(),
+                    ids::SCENE_SNAP_MODE => "Snap: Surface".to_owned(),
+                    _ => read_text(tool),
+                };
+                let label = wide(&label);
+                let mut size = SIZE::default();
+                if dc.is_null() || GetTextExtentPoint32W(dc, label.as_ptr(), label.len() as i32 - 1, &mut size) == 0 {
+                    size.cx = (label.len() as i32 - 1) * 8;
+                }
+                let width = (size.cx + 20).max(48).min(available);
+                if x != area.left && x + width > area.right {
+                    x = area.left;
+                    top += 27;
+                }
+                MoveWindow(tool, x, area.top + top, width, 23, 0);
+                ShowWindow(tool, SW_SHOWNA);
+                x += width + 4;
+            }
+            if !dc.is_null() {
+                SelectObject(dc, old_font);
+                ReleaseDC(parent, dc);
+            }
+            top + 27
+        }
+    }
+
+    pub fn choose_more_tools(&self, owner: HWND, font: HFONT) -> Option<usize> {
+        let entries = self.view_tools.iter().filter_map(|&tool| {
+            let id = unsafe { GetDlgCtrlID(tool) as usize };
+            if PRIMARY_VIEW_TOOLS.contains(&id) || unsafe { IsWindowEnabled(tool) } == 0 {
+                return None;
+            }
+            Some(PickerEntry {
+                label: read_text(tool),
+                detail: String::new(),
+                action: PickerAction::Command(id),
+            })
+        }).collect();
+        match show_picker(owner, "Scene Tools", "Filter scene tools", entries, None, font) {
+            Some(PickerAction::Command(id)) => Some(id),
+            _ => None,
+        }
+    }
+
     pub fn reset(&mut self, message: &'static str) {
         self.snapshot = None;
         self.cache_checked = false;
+        let show_colliders = self.viewport.show_colliders;
+        let scroll_orbit = self.viewport.scroll_orbit;
         self.viewport = Viewport::default();
+        self.viewport.show_colliders = show_colliders;
+        self.viewport.scroll_orbit = scroll_orbit;
         set_text(self.view_tools[4], "Lighting On");
         self.sync_player_camera_label();
         self.selected = None;
@@ -894,8 +1019,195 @@ impl ScenePanel {
         self.direct_scene.is_some()
     }
 
-    pub fn viewport_hwnd(&self) -> HWND {
-        self.viewport_window
+    pub fn source_path(&self) -> Option<std::path::PathBuf> {
+        self.direct_scene.as_ref().map(|d| d.path.clone())
+    }
+
+    pub fn viewport_hwnd_at(&self, index: usize) -> HWND {
+        match index {
+            0 => self.viewport_window,
+            1..=3 => self.extra_viewport_windows[index - 1],
+            _ => self.viewport_window,
+        }
+    }
+
+    pub fn viewport_index_for_ctl(&self, ctl_id: usize) -> Option<usize> {
+        match ctl_id {
+            ids::SCENE_VIEWPORT => Some(0),
+            ids::SCENE_VIEWPORT_2 => Some(1),
+            ids::SCENE_VIEWPORT_3 => Some(2),
+            ids::SCENE_VIEWPORT_4 => Some(3),
+            _ => None,
+        }
+    }
+
+    pub fn visible_viewport_count(&self) -> usize {
+        match self.view_layout {
+            ViewLayout::Single => 1,
+            ViewLayout::Split | ViewLayout::GameSplit => 2,
+            ViewLayout::Quad => 4,
+        }
+    }
+
+    pub fn viewport_at_screen_point(&self, x: i32, y: i32) -> Option<usize> {
+        (0..self.visible_viewport_count()).find(|&i| {
+            let hwnd = self.viewport_hwnd_at(i);
+            let mut bounds = RECT::default();
+            unsafe {
+                IsWindowVisible(hwnd) != 0
+                    && GetWindowRect(hwnd, &mut bounds) != 0
+                    && (bounds.left..bounds.right).contains(&x)
+                    && (bounds.top..bounds.bottom).contains(&y)
+            }
+        })
+    }
+
+    fn viewport_ref(&self, index: usize) -> &Viewport {
+        match index {
+            0 => &self.viewport,
+            1..=3 => &self.extra_viewports[index - 1],
+            _ => &self.viewport,
+        }
+    }
+
+fn select_viewport_mut<'a>(primary: &'a mut Viewport, extra: &'a mut [Viewport; 3], index: usize) -> &'a mut Viewport {
+    match index {
+        0 => primary,
+        1..=3 => &mut extra[index - 1],
+        _ => primary,
+    }
+}
+
+    pub fn invalidate_viewports(&self) {
+        for i in 0..self.visible_viewport_count() {
+            unsafe { InvalidateRect(self.viewport_hwnd_at(i), null(), 0); }
+        }
+    }
+
+    pub fn tick_smoothing(&mut self, dt: f32) {
+        let count = self.visible_viewport_count();
+        for i in 0..count {
+            let changed = Self::select_viewport_mut(&mut self.viewport, &mut self.extra_viewports, i)
+                .tick_smoothing(dt);
+            if changed {
+                unsafe { InvalidateRect(self.viewport_hwnd_at(i), null(), 0); }
+            }
+        }
+    }
+
+    pub fn set_view_layout(&mut self, layout: ViewLayout) {
+        if self.view_layout == layout {
+            return;
+        }
+        self.view_layout = layout;
+        if self.active_view >= self.visible_viewport_count() {
+            self.active_view = 0;
+        }
+        let objects = self.snapshot.as_ref().map_or(&[][..], |s| s.objects.as_slice());
+        let selected = self.selected.map(|id| (id.0, id.1));
+        let visual_edit = self.visual_edit;
+        let presets = [2usize, 3, 4];
+        for (i, preset) in presets.into_iter().enumerate() {
+            let mut rect = RECT::default();
+            unsafe { GetClientRect(self.extra_viewport_windows[i], &mut rect); }
+            let size = [
+                (rect.right - rect.left).max(200) as f32,
+                (rect.bottom - rect.top).max(160) as f32,
+            ];
+            self.extra_viewports[i].game_view = layout == ViewLayout::GameSplit && i == 0;
+            if !self.extra_viewports[i].game_view {
+                self.extra_viewports[i].set_camera(preset, size, objects, selected, visual_edit);
+            }
+        }
+        let label = match layout {
+            ViewLayout::Single => "1 View",
+            ViewLayout::Split => "2 Views",
+            ViewLayout::Quad => "4 Views",
+            ViewLayout::GameSplit => "Scene+Game",
+        };
+        set_text(self.view_tools[18], label);
+        unsafe { InvalidateRect(self.view_tools[18], null(), 0); }
+        self.invalidate_viewports();
+    }
+
+    pub fn cycle_view_layout(&mut self) {
+        let next = match self.view_layout {
+            ViewLayout::Single => ViewLayout::Split,
+            ViewLayout::Split => ViewLayout::Quad,
+            ViewLayout::Quad => ViewLayout::GameSplit,
+            ViewLayout::GameSplit => ViewLayout::Single,
+        };
+        self.set_view_layout(next);
+    }
+
+    pub fn game_view_active(&self) -> bool {
+        self.view_layout == ViewLayout::GameSplit
+    }
+
+    pub fn choose_game_view(&mut self, owner: HWND, font: HFONT) {
+        let gs = self.extra_viewports[0].game_settings;
+        let aspect_name = match gs.aspect {
+            scene_viewport::AspectPreset::Free => "Free Aspect",
+            scene_viewport::AspectPreset::Aspect16x9 => "16:9",
+            scene_viewport::AspectPreset::Aspect16x10 => "16:10",
+            scene_viewport::AspectPreset::Aspect4x3 => "4:3",
+            scene_viewport::AspectPreset::Fixed1280x720 => "1280x720",
+            scene_viewport::AspectPreset::Fixed1920x1080 => "1920x1080",
+        };
+        let focus_name = match gs.play_focus {
+            scene_viewport::PlayFocus::PlayFocused => "Play Focused",
+            scene_viewport::PlayFocus::PlayUnfocused => "Play Unfocused",
+            scene_viewport::PlayFocus::PlayMaximized => "Play Maximized",
+        };
+        let entries = vec![
+            PickerEntry {
+                label: if self.view_layout == ViewLayout::GameSplit { "Hide Separate Game View".into() } else { "Show Separate Game View (Scene + Game)".into() },
+                detail: "Keep Scene View for editing alongside Game View".into(),
+                action: PickerAction::Command(0),
+            },
+            PickerEntry { label: format!("Aspect / Resolution: {aspect_name}"), detail: "Cycle Free, 16:9, 16:10, 4:3, 1280x720, 1920x1080".into(), action: PickerAction::Command(1) },
+            PickerEntry { label: format!("Target Display: Display {}", gs.target_display), detail: "Cycle Display 1..4".into(), action: PickerAction::Command(2) },
+            PickerEntry { label: format!("Stats Overlay: {}", if gs.show_stats { "On" } else { "Off" }), detail: "Resolution, display, object & triangle count".into(), action: PickerAction::Command(3) },
+            PickerEntry { label: format!("Play Focus: {focus_name}"), detail: "Cycle Play Focused, Unfocused, Maximized".into(), action: PickerAction::Command(4) },
+        ];
+        let Some(PickerAction::Command(cmd)) = show_picker(owner, "Game View", "Configure separate Game View output", entries, None, font) else {
+            return;
+        };
+        match cmd {
+            0 => {
+                let next = if self.view_layout == ViewLayout::GameSplit { ViewLayout::Single } else { ViewLayout::GameSplit };
+                self.set_view_layout(next);
+            }
+            1 => {
+                self.extra_viewports[0].game_settings.aspect = match gs.aspect {
+                    scene_viewport::AspectPreset::Free => scene_viewport::AspectPreset::Aspect16x9,
+                    scene_viewport::AspectPreset::Aspect16x9 => scene_viewport::AspectPreset::Aspect16x10,
+                    scene_viewport::AspectPreset::Aspect16x10 => scene_viewport::AspectPreset::Aspect4x3,
+                    scene_viewport::AspectPreset::Aspect4x3 => scene_viewport::AspectPreset::Fixed1280x720,
+                    scene_viewport::AspectPreset::Fixed1280x720 => scene_viewport::AspectPreset::Fixed1920x1080,
+                    scene_viewport::AspectPreset::Fixed1920x1080 => scene_viewport::AspectPreset::Free,
+                };
+                if self.view_layout != ViewLayout::GameSplit { self.set_view_layout(ViewLayout::GameSplit); }
+            }
+            2 => {
+                self.extra_viewports[0].game_settings.target_display = (gs.target_display % 4) + 1;
+                if self.view_layout != ViewLayout::GameSplit { self.set_view_layout(ViewLayout::GameSplit); }
+            }
+            3 => {
+                self.extra_viewports[0].game_settings.show_stats = !gs.show_stats;
+                if self.view_layout != ViewLayout::GameSplit { self.set_view_layout(ViewLayout::GameSplit); }
+            }
+            4 => {
+                self.extra_viewports[0].game_settings.play_focus = match gs.play_focus {
+                    scene_viewport::PlayFocus::PlayFocused => scene_viewport::PlayFocus::PlayUnfocused,
+                    scene_viewport::PlayFocus::PlayUnfocused => scene_viewport::PlayFocus::PlayMaximized,
+                    scene_viewport::PlayFocus::PlayMaximized => scene_viewport::PlayFocus::PlayFocused,
+                };
+                if self.view_layout != ViewLayout::GameSplit { self.set_view_layout(ViewLayout::GameSplit); }
+            }
+            _ => {}
+        }
+        self.invalidate_viewports();
     }
 
     pub fn clear_direct_scene(&mut self) {
@@ -1109,9 +1421,16 @@ impl ScenePanel {
         ))
     }
 
+    pub fn show_colliders(&self) -> bool {
+        self.viewport.show_colliders
+    }
+
     pub fn set_show_colliders(&mut self, show: bool) {
         self.viewport.show_colliders = show;
-        unsafe { InvalidateRect(self.viewport_window, null(), 0); }
+        for viewport in &mut self.extra_viewports {
+            viewport.show_colliders = show;
+        }
+        self.invalidate_viewports();
     }
 
     pub fn profiler_counts(&self) -> (usize, usize) {
@@ -1237,6 +1556,14 @@ impl ScenePanel {
         Ok(())
     }
 
+    pub fn drop_reusable_scene(&mut self, rel_path: &str, folder: &Path) -> crate::cli::Result<()> {
+        if !self.command_ready() || self.queued_edit.is_some() { return Ok(()); }
+        let Some(snapshot) = &self.snapshot else { return Ok(()); };
+        if snapshot.total >= ENTITY_LIMIT || !valid_scene_text(rel_path) { return Ok(()); }
+        self.send(folder, &format!("place_scene {}", quote_scene_text(rel_path)))?;
+        Ok(())
+    }
+
     pub fn filter_fields(&self) {
         self.fields.change_filter(self.details);
     }
@@ -1282,23 +1609,92 @@ impl ScenePanel {
             EnableWindow(self.hierarchy_tools[4], i32::from(ready && can_reparent));
             EnableWindow(self.hierarchy_tools[5], i32::from(ready && mask & 512 != 0));
             EnableWindow(self.hierarchy_tools[6], i32::from(ready && self.snapshot.as_ref().is_some_and(|s| s.total < ENTITY_LIMIT)));
-            EnableWindow(self.view_tools[8], i32::from(ready && self.snapshot.as_ref().is_some_and(|s| s.undo > 0)));
-            EnableWindow(self.view_tools[9], i32::from(ready && self.snapshot.as_ref().is_some_and(|s| s.redo > 0)));
-            EnableWindow(self.view_tools[12], i32::from(self.snapshot.as_ref().is_some_and(|s| s.objects.iter().any(|o| o.camera.is_some()))));
-            EnableWindow(self.view_tools[13], i32::from(ready && mask & 256 != 0));
+            EnableWindow(self.view_tools[10], i32::from(ready && self.snapshot.as_ref().is_some_and(|s| s.undo > 0)));
+            EnableWindow(self.view_tools[11], i32::from(ready && self.snapshot.as_ref().is_some_and(|s| s.redo > 0)));
+            EnableWindow(self.view_tools[14], i32::from(self.snapshot.as_ref().is_some_and(|s| s.objects.iter().any(|o| o.camera.is_some()))));
+            EnableWindow(self.view_tools[15], i32::from(ready && mask & 256 != 0));
         }
     }
 
-    pub fn toggle_player_camera(&mut self) {
-        self.viewport.preview_main_camera = !self.viewport.preview_main_camera;
-        self.viewport.cancel_gesture();
+    pub fn choose_player_camera(&mut self, owner: HWND, font: HFONT, folder: Option<&Path>) -> crate::cli::Result<()> {
+        let Some(snapshot) = self.snapshot.as_ref() else { return Ok(()); };
+        let cameras: Vec<_> = snapshot.objects.iter().filter(|o| o.camera.is_some()).collect();
+        let mut entries = Vec::new();
+        let mut actions: Vec<(usize, Option<(u32, u32)>)> = Vec::new();
+        if self.viewport_ref(self.active_view).preview_main_camera {
+            entries.push(PickerEntry {
+                label: "Return to Editor View".into(),
+                detail: "Exit camera preview".into(),
+                action: PickerAction::Command(actions.len()),
+            });
+            actions.push((0, None));
+        }
+        for cam in &cameras {
+            let info = cam.camera.unwrap();
+            let detail = if info.primary {
+                format!("Primary · FOV {:.0}°", info.fov)
+            } else {
+                format!("FOV {:.0}°", info.fov)
+            };
+            entries.push(PickerEntry {
+                label: format!("Look Through: {}", cam.name),
+                detail,
+                action: PickerAction::Command(actions.len()),
+            });
+            actions.push((1, Some(cam.id)));
+        }
+        let align_target = self
+            .selected
+            .map(|id| (id.0, id.1))
+            .or_else(|| cameras.iter().find(|c| c.camera.is_some_and(|i| i.primary)).map(|c| c.id))
+            .or_else(|| cameras.first().map(|c| c.id));
+        if let Some(target_id) = align_target {
+            entries.push(PickerEntry {
+                label: "Align Selected / Camera to View".into(),
+                detail: "Move and orient target to match the editor camera".into(),
+                action: PickerAction::Command(actions.len()),
+            });
+            actions.push((2, Some(target_id)));
+        }
+        if entries.is_empty() { return Ok(()); }
+        let Some(PickerAction::Command(idx)) = show_picker(owner, "Scene Cameras", "Filter cameras or actions", entries, None, font) else {
+            return Ok(());
+        };
+        let active = self.active_view;
+        match actions[idx] {
+            (0, _) => {
+                let vp = Self::select_viewport_mut(&mut self.viewport, &mut self.extra_viewports, active);
+                vp.preview_main_camera = false;
+                vp.preview_camera_id = None;
+                vp.cancel_gesture();
+            }
+            (1, Some(cam_id)) => {
+                let vp = Self::select_viewport_mut(&mut self.viewport, &mut self.extra_viewports, active);
+                vp.preview_camera_id = Some(cam_id);
+                vp.preview_main_camera = true;
+                vp.cancel_gesture();
+            }
+            (2, Some(target_id)) => {
+                if let Some(folder) = folder.filter(|_| self.command_ready() && self.queued_edit.is_none()) {
+                    let mut rect = RECT::default();
+                    unsafe { GetClientRect(self.viewport_hwnd_at(active), &mut rect); }
+                    let size = [rect.right as f32, rect.bottom as f32];
+                    let objects = self.snapshot.as_ref().map_or(&[][..], |s| s.objects.as_slice());
+                    let (pos, rot) = self.viewport_ref(active).view_transform(size, objects, target_id, self.visual_edit);
+                    self.send(folder, &format!("position {} {} {} {} {}", target_id.0, target_id.1, pos[0], pos[1], pos[2]))?;
+                    self.send(folder, &format!("rotation {} {} {} {} {}", target_id.0, target_id.1, rot[0], rot[1], rot[2]))?;
+                }
+            }
+            _ => {}
+        }
         self.sync_player_camera_label();
-        unsafe { InvalidateRect(self.viewport_window, null(), 0); }
+        self.invalidate_viewports();
+        Ok(())
     }
 
     fn sync_player_camera_label(&self) {
-        set_text(self.view_tools[12], if self.viewport.preview_main_camera { "Player Cam On" } else { "Player Cam" });
-        unsafe { InvalidateRect(self.view_tools[12], null(), 0); }
+        set_text(self.view_tools[14], if self.viewport.preview_main_camera { "Player Cam On" } else { "Player Cam" });
+        unsafe { InvalidateRect(self.view_tools[14], null(), 0); }
     }
 
     pub fn viewport_tool(&mut self, id: usize) {
@@ -1312,6 +1708,8 @@ impl ScenePanel {
             ids::SCENE_MOVE_TOOL => b'W' as isize,
             ids::SCENE_ROTATE_TOOL => b'E' as isize,
             ids::SCENE_SCALE_TOOL => b'R' as isize,
+            ids::SCENE_RECT_TOOL => b'T' as isize,
+            ids::SCENE_TRANSFORM_TOOL => b'Y' as isize,
             ids::SCENE_NAVIGATE_TOOL => b'Q' as isize,
             _ => return,
         };
@@ -1329,12 +1727,386 @@ impl ScenePanel {
             scene_viewport::Tool::Move => id == ids::SCENE_MOVE_TOOL,
             scene_viewport::Tool::Rotate => id == ids::SCENE_ROTATE_TOOL,
             scene_viewport::Tool::Scale => id == ids::SCENE_SCALE_TOOL,
+            scene_viewport::Tool::Rect => id == ids::SCENE_RECT_TOOL,
+            scene_viewport::Tool::Transform => id == ids::SCENE_TRANSFORM_TOOL,
             scene_viewport::Tool::Navigate => id == ids::SCENE_NAVIGATE_TOOL,
         }
     }
 
     pub fn player_camera_active(&self) -> bool {
         self.viewport.preview_main_camera
+    }
+
+    pub fn is_2d_mode(&self) -> bool {
+        self.viewport.mode_2d
+    }
+
+    pub fn is_center_pivot(&self) -> bool {
+        self.viewport_ref(self.active_view).center_pivot
+    }
+
+    pub fn is_global_space(&self) -> bool {
+        self.viewport_ref(self.active_view).global_space
+    }
+
+    pub fn is_snap_enabled(&self) -> bool {
+        self.viewport_ref(self.active_view).snap_enabled
+    }
+
+    pub fn has_unpickable(&self) -> bool {
+        !self.viewport_ref(self.active_view).unpickable.is_empty()
+    }
+
+    pub fn is_isolated(&self) -> bool {
+        self.viewport_ref(self.active_view).isolated
+    }
+
+    pub fn choose_draw_mode(&mut self, owner: HWND, font: HFONT) {
+        let modes = [
+            (scene_viewport::DrawMode::Shaded, "Shaded", "Lit mesh rendering"),
+            (scene_viewport::DrawMode::Unlit, "Unlit", "Flat albedo without lighting"),
+            (scene_viewport::DrawMode::Wireframe, "Wireframe", "Mesh triangle edges only"),
+            (scene_viewport::DrawMode::ShadedWireframe, "Shaded Wire", "Lit mesh with wireframe overlay"),
+            (scene_viewport::DrawMode::Normals, "Normals", "Debug world-space normals"),
+            (scene_viewport::DrawMode::Depth, "Depth", "Debug camera depth"),
+            (scene_viewport::DrawMode::LightOnly, "Light Only", "Debug illumination without albedo"),
+        ];
+        let entries = modes.iter().enumerate().map(|(i, (_, label, detail))| PickerEntry {
+            label: (*label).to_owned(),
+            detail: (*detail).to_owned(),
+            action: PickerAction::Command(i),
+        }).collect();
+        if let Some(PickerAction::Command(i)) = show_picker(owner, "Draw Mode", "Filter shading & debug modes", entries, None, font) {
+            let (mode, label, _) = modes[i];
+            self.viewport.draw_mode = mode;
+            for vp in &mut self.extra_viewports {
+                vp.draw_mode = mode;
+            }
+            set_text(self.view_tools[26], label);
+            unsafe { InvalidateRect(self.view_tools[26], null(), 0); }
+            self.invalidate_viewports();
+        }
+    }
+
+    pub fn choose_gizmos(&mut self, owner: HWND, font: HFONT) {
+        let vp = self.viewport_ref(self.active_view);
+        let on_off = |b: bool| if b { "On" } else { "Off" };
+        let mut entries = vec![
+            PickerEntry { label: format!("All Gizmos: {}", on_off(vp.show_gizmos)), detail: "Master guide visibility".into(), action: PickerAction::Command(0) },
+            PickerEntry { label: format!("Selection Bounds: {}", on_off(vp.show_bounds)), detail: "Wireframe bounding boxes".into(), action: PickerAction::Command(1) },
+            PickerEntry { label: format!("Collider Guides: {}", on_off(vp.show_colliders)), detail: "Show box, sphere, capsule, and trigger outlines in Scene views".into(), action: PickerAction::Command(2) },
+            PickerEntry { label: format!("Camera Frustums: {}", on_off(vp.show_cameras)), detail: "Camera FOV frustum guides".into(), action: PickerAction::Command(3) },
+            PickerEntry { label: format!("Light Guides: {}", on_off(vp.show_lights)), detail: "Light aim and range guides".into(), action: PickerAction::Command(4) },
+        ];
+        if let Some(sel) = self.selected.map(|id| (id.0, id.1)) {
+            let kinds = [
+                (scene_viewport::GizmoKind::Bounds, "Selected: Toggle Bounds", 5),
+                (scene_viewport::GizmoKind::Collider, "Selected: Toggle Collider", 6),
+                (scene_viewport::GizmoKind::Camera, "Selected: Toggle Camera Guide", 7),
+                (scene_viewport::GizmoKind::Light, "Selected: Toggle Light Guide", 8),
+            ];
+            for (kind, label, cmd) in kinds {
+                let vis = vp.gizmo_visible(sel, kind);
+                entries.push(PickerEntry {
+                    label: format!("{label} ({})", on_off(vis)),
+                    detail: "Per-object component override".into(),
+                    action: PickerAction::Command(cmd),
+                });
+            }
+        }
+        let Some(PickerAction::Command(cmd)) = show_picker(owner, "Gizmos & Guides", "Filter global or per-component guides", entries, None, font) else {
+            return;
+        };
+        if cmd == 2 {
+            self.set_show_colliders(!self.show_colliders());
+            return;
+        }
+        let sel = self.selected.map(|id| (id.0, id.1));
+        let apply = |vp: &mut Viewport| match cmd {
+            0 => vp.show_gizmos = !vp.show_gizmos,
+            1 => vp.show_bounds = !vp.show_bounds,
+            3 => vp.show_cameras = !vp.show_cameras,
+            4 => vp.show_lights = !vp.show_lights,
+            5 => if let Some(id) = sel { vp.toggle_component_gizmo(id, scene_viewport::GizmoKind::Bounds); }
+            6 => if let Some(id) = sel { vp.toggle_component_gizmo(id, scene_viewport::GizmoKind::Collider); }
+            7 => if let Some(id) = sel { vp.toggle_component_gizmo(id, scene_viewport::GizmoKind::Camera); }
+            8 => if let Some(id) = sel { vp.toggle_component_gizmo(id, scene_viewport::GizmoKind::Light); }
+            _ => {}
+        };
+        apply(&mut self.viewport);
+        for extra in &mut self.extra_viewports {
+            apply(extra);
+        }
+        set_text(self.view_tools[27], if self.viewport.show_gizmos { "Gizmos" } else { "Gizmos Off" });
+        unsafe { InvalidateRect(self.view_tools[27], null(), 0); }
+        self.invalidate_viewports();
+    }
+
+    pub fn choose_effects(&mut self, owner: HWND, font: HFONT) {
+        let vp = self.viewport_ref(self.active_view);
+        let on_off = |b: bool| if b { "On" } else { "Off" };
+        let mut entries = vec![
+            PickerEntry { label: format!("Skybox: {}", on_off(vp.show_skybox)), detail: "Sky gradient background".into(), action: PickerAction::Command(0) },
+            PickerEntry { label: format!("Fog: {}", on_off(vp.show_fog)), detail: "Depth-based scene fog".into(), action: PickerAction::Command(1) },
+            PickerEntry { label: format!("Particles: {}", on_off(vp.show_particles)), detail: "Particle and emitter visibility".into(), action: PickerAction::Command(2) },
+            PickerEntry { label: format!("Post-Processing: {}", on_off(vp.show_post_processing)), detail: "Viewport post-process tone curve".into(), action: PickerAction::Command(3) },
+            PickerEntry { label: format!("Audio Preview: {}", on_off(vp.preview_audio)), detail: "Scene audio preview toggle".into(), action: PickerAction::Command(4) },
+        ];
+        let mut layers: Vec<String> = self
+            .snapshot
+            .as_ref()
+            .map(|s| s.objects.iter().map(|o| o.kind.clone()).collect::<HashSet<_>>().into_iter().collect())
+            .unwrap_or_default();
+        layers.sort();
+        for (i, layer) in layers.iter().enumerate() {
+            let visible = !vp.hidden_layers.contains(layer);
+            entries.push(PickerEntry {
+                label: format!("Layer [{layer}]: {}", on_off(visible)),
+                detail: "Toggle layer visibility".into(),
+                action: PickerAction::Command(5 + i),
+            });
+        }
+        let Some(PickerAction::Command(cmd)) = show_picker(owner, "Effects, Audio & Layers", "Filter display and layer toggles", entries, None, font) else {
+            return;
+        };
+        let layer_name = (cmd >= 5).then(|| layers.get(cmd - 5).cloned()).flatten();
+        let apply = |vp: &mut Viewport| match cmd {
+            0 => vp.show_skybox = !vp.show_skybox,
+            1 => vp.show_fog = !vp.show_fog,
+            2 => vp.show_particles = !vp.show_particles,
+            3 => vp.show_post_processing = !vp.show_post_processing,
+            4 => vp.preview_audio = !vp.preview_audio,
+            _ => if let Some(ref layer) = layer_name {
+                if !vp.hidden_layers.remove(layer) {
+                    vp.hidden_layers.insert(layer.clone());
+                }
+            }
+        };
+        apply(&mut self.viewport);
+        for extra in &mut self.extra_viewports {
+            apply(extra);
+        }
+        self.invalidate_viewports();
+    }
+
+    pub fn choose_overlays(&mut self, owner: HWND, font: HFONT) {
+        let vp = self.viewport_ref(self.active_view);
+        let on_off = |b: bool| if b { "Shown" } else { "Hidden" };
+        let corner_name = |c: scene_viewport::OverlayCorner| match c {
+            scene_viewport::OverlayCorner::TopLeft => "Top-Left",
+            scene_viewport::OverlayCorner::TopRight => "Top-Right",
+            scene_viewport::OverlayCorner::BottomLeft => "Bottom-Left",
+            scene_viewport::OverlayCorner::BottomRight => "Bottom-Right",
+        };
+        let entries = vec![
+            PickerEntry { label: format!("All Overlays: {}", on_off(vp.overlay_visible)), detail: "Show or hide all viewport overlays".into(), action: PickerAction::Command(0) },
+            PickerEntry { label: format!("Orientation Gizmo: {}", on_off(vp.show_orientation_overlay)), detail: "Show or hide axis orientation widget".into(), action: PickerAction::Command(1) },
+            PickerEntry { label: format!("Status Hint Bar: {}", on_off(vp.show_status_overlay)), detail: "Show or hide hint overlay".into(), action: PickerAction::Command(2) },
+            PickerEntry { label: format!("Move Orientation Gizmo ({})", corner_name(vp.gizmo_corner)), detail: "Cycle corner placement".into(), action: PickerAction::Command(3) },
+            PickerEntry { label: format!("Move Status Hint ({})", corner_name(vp.status_corner)), detail: "Cycle corner placement".into(), action: PickerAction::Command(4) },
+        ];
+        let Some(PickerAction::Command(cmd)) = show_picker(owner, "Viewport Overlays", "Configure and move overlays", entries, None, font) else {
+            return;
+        };
+        let next_corner = |c: scene_viewport::OverlayCorner| match c {
+            scene_viewport::OverlayCorner::TopLeft => scene_viewport::OverlayCorner::TopRight,
+            scene_viewport::OverlayCorner::TopRight => scene_viewport::OverlayCorner::BottomRight,
+            scene_viewport::OverlayCorner::BottomRight => scene_viewport::OverlayCorner::BottomLeft,
+            scene_viewport::OverlayCorner::BottomLeft => scene_viewport::OverlayCorner::TopLeft,
+        };
+        let apply = |vp: &mut Viewport| match cmd {
+            0 => vp.overlay_visible = !vp.overlay_visible,
+            1 => vp.show_orientation_overlay = !vp.show_orientation_overlay,
+            2 => vp.show_status_overlay = !vp.show_status_overlay,
+            3 => vp.gizmo_corner = next_corner(vp.gizmo_corner),
+            4 => vp.status_corner = next_corner(vp.status_corner),
+            _ => {}
+        };
+        apply(&mut self.viewport);
+        for extra in &mut self.extra_viewports {
+            apply(extra);
+        }
+        self.invalidate_viewports();
+    }
+
+    pub fn toggle_isolate(&mut self) {
+        let objects = self.snapshot.as_ref().map_or(&[][..], |s| s.objects.as_slice());
+        let selected = self.selected.map(|id| (id.0, id.1));
+        self.viewport.toggle_isolate(objects, selected);
+        let isolated = self.viewport.isolated;
+        for vp in &mut self.extra_viewports {
+            vp.toggle_isolate(objects, selected);
+        }
+        set_text(self.view_tools[24], if isolated { "Isolated" } else { "Isolate" });
+        unsafe { InvalidateRect(self.view_tools[24], null(), 0); }
+        self.invalidate_viewports();
+    }
+
+    pub fn restore_visibility(&mut self) {
+        self.viewport.restore_visibility();
+        for vp in &mut self.extra_viewports {
+            vp.restore_visibility();
+        }
+        set_text(self.view_tools[24], if self.viewport.isolated { "Isolated" } else { "Isolate" });
+        unsafe { InvalidateRect(self.view_tools[24], null(), 0); }
+        self.invalidate_viewports();
+    }
+
+    pub fn toggle_pick_lock(&mut self) {
+        let targets: Vec<_> = self.selected_ids.iter().map(|id| (id.0, id.1)).collect();
+        if targets.is_empty() {
+            self.viewport.unpickable.clear();
+            for vp in &mut self.extra_viewports {
+                vp.unpickable.clear();
+            }
+        } else {
+            let any_locked = targets.iter().any(|id| self.viewport.unpickable.contains(id));
+            for id in targets {
+                if any_locked {
+                    self.viewport.unpickable.remove(&id);
+                    for vp in &mut self.extra_viewports { vp.unpickable.remove(&id); }
+                } else {
+                    self.viewport.unpickable.insert(id);
+                    for vp in &mut self.extra_viewports { vp.unpickable.insert(id); }
+                }
+            }
+        }
+        let label = if self.has_unpickable() { "Unlock Pick" } else { "Lock Pick" };
+        set_text(self.view_tools[23], label);
+        unsafe { InvalidateRect(self.view_tools[23], null(), 0); }
+        self.invalidate_viewports();
+    }
+
+    pub fn cycle_snap_mode(&mut self) {
+        let cur = self.viewport_ref(self.active_view);
+        let (enabled, mode, label) = match (cur.snap_enabled, cur.snap_mode) {
+            (false, _) => (true, scene_viewport::SnapMode::Grid, "Snap: Grid"),
+            (true, scene_viewport::SnapMode::Grid) => (true, scene_viewport::SnapMode::Surface, "Snap: Surface"),
+            (true, scene_viewport::SnapMode::Surface) => (true, scene_viewport::SnapMode::Vertex, "Snap: Vertex"),
+            (true, scene_viewport::SnapMode::Vertex) => (false, scene_viewport::SnapMode::Grid, "Snap Off"),
+        };
+        self.viewport.snap_enabled = enabled;
+        self.viewport.snap_mode = mode;
+        for vp in &mut self.extra_viewports {
+            vp.snap_enabled = enabled;
+            vp.snap_mode = mode;
+        }
+        set_text(self.view_tools[21], label);
+        unsafe { InvalidateRect(self.view_tools[21], null(), 0); }
+        self.invalidate_viewports();
+    }
+
+    pub fn edit_grid_and_snap(&mut self, owner: HWND, font: HFONT) -> crate::cli::Result<()> {
+        let vp = self.viewport_ref(self.active_view);
+        let plane_name = match vp.grid_plane {
+            scene_viewport::GridPlane::XZ => "XZ",
+            scene_viewport::GridPlane::XY => "XY",
+            scene_viewport::GridPlane::YZ => "YZ",
+        };
+        let current = format!(
+            "{plane_name} {:.2} {:.2} {:.2} {:.1} {:.2}",
+            vp.grid_spacing,
+            vp.grid_opacity,
+            vp.move_snap,
+            vp.rotate_snap,
+            vp.scale_snap,
+        );
+        let label = "Enter plane (XZ/XY/YZ), spacing (0=auto), opacity (0-1), move snap, rotate deg, and scale snap separated by spaces.";
+        let Some(input) = prompt_text(owner, "Grid & Snap Settings", label, &current, font) else {
+            return Ok(());
+        };
+        let mut fields = input.split_whitespace();
+        let plane = match fields.next().map(|s| s.to_ascii_uppercase()).as_deref() {
+            Some("XZ") => scene_viewport::GridPlane::XZ,
+            Some("XY") => scene_viewport::GridPlane::XY,
+            Some("YZ") => scene_viewport::GridPlane::YZ,
+            _ => return Err(label.into()),
+        };
+        let parse = |val: Option<&str>| val.and_then(|s| s.parse::<f32>().ok()).filter(|v| v.is_finite());
+        let (Some(spacing), Some(opacity), Some(move_snap), Some(rotate_snap), Some(scale_snap)) = (
+            parse(fields.next()),
+            parse(fields.next()),
+            parse(fields.next()),
+            parse(fields.next()),
+            parse(fields.next()),
+        ) else {
+            return Err(label.into());
+        };
+        if fields.next().is_some() {
+            return Err(label.into());
+        }
+        self.viewport.set_grid_and_snap(plane, spacing, opacity, move_snap, rotate_snap, scale_snap);
+        for extra in &mut self.extra_viewports {
+            extra.set_grid_and_snap(plane, spacing, opacity, move_snap, rotate_snap, scale_snap);
+        }
+        self.invalidate_viewports();
+        Ok(())
+    }
+
+    pub fn toggle_pivot_mode(&mut self) {
+        let next = !self.is_center_pivot();
+        self.viewport.center_pivot = next;
+        for vp in &mut self.extra_viewports {
+            vp.center_pivot = next;
+        }
+        set_text(self.view_tools[19], if next { "Center" } else { "Pivot" });
+        unsafe { InvalidateRect(self.view_tools[19], null(), 0); }
+        self.invalidate_viewports();
+    }
+
+    pub fn toggle_space_mode(&mut self) {
+        let next = !self.is_global_space();
+        self.viewport.global_space = next;
+        for vp in &mut self.extra_viewports {
+            vp.global_space = next;
+        }
+        set_text(self.view_tools[20], if next { "Global" } else { "Local" });
+        unsafe { InvalidateRect(self.view_tools[20], null(), 0); }
+        self.invalidate_viewports();
+    }
+
+    pub fn toggle_2d_mode(&mut self) {
+        let mut rect = RECT::default();
+        unsafe { GetClientRect(self.viewport_window, &mut rect); }
+        let size = [rect.right as f32, rect.bottom as f32];
+        let objects = self.snapshot.as_ref().map_or(&[][..], |snapshot| snapshot.objects.as_slice());
+        let selected = self.selected.map(|id| (id.0, id.1));
+        self.viewport.set_2d_mode(!self.viewport.mode_2d, size, objects, selected, self.visual_edit);
+        set_text(self.view_tools[16], if self.viewport.mode_2d { "2D On" } else { "2D" });
+        unsafe {
+            InvalidateRect(self.view_tools[16], null(), 0);
+            InvalidateRect(self.viewport_window, null(), 0);
+        }
+    }
+
+    pub fn edit_camera_settings(&mut self, owner: HWND, font: HFONT) -> crate::cli::Result<()> {
+        let current = format!(
+            "{:.2} {:.1} {:.3} {:.1}",
+            self.viewport.camera_speed,
+            self.viewport.fov,
+            self.viewport.near_clip,
+            self.viewport.far_clip,
+        );
+        let label = "Enter camera speed (0.1-20), FOV degrees (15-120), near clip, and far clip separated by spaces.";
+        let Some(input) = prompt_text(owner, "Scene Camera Settings", label, &current, font) else {
+            return Ok(());
+        };
+        let mut fields = input.split_whitespace();
+        let parse = |val: Option<&str>| val.and_then(|s| s.parse::<f32>().ok()).filter(|v| v.is_finite());
+        let (Some(speed), Some(fov), Some(near_clip), Some(far_clip)) = (
+            parse(fields.next()),
+            parse(fields.next()),
+            parse(fields.next()),
+            parse(fields.next()),
+        ) else {
+            return Err(label.into());
+        };
+        if fields.next().is_some() {
+            return Err(label.into());
+        }
+        self.viewport.set_camera_settings(speed, fov, near_clip, far_clip);
+        unsafe { InvalidateRect(self.viewport_window, null(), 0); }
+        Ok(())
     }
 
     pub fn flush_viewport_edit(&mut self, folder: &Path) -> crate::cli::Result<()> {
@@ -1378,17 +2150,35 @@ impl ScenePanel {
     }
 
     pub fn viewport_input(&mut self, message: u32, data: isize) {
+        self.viewport_input_at(self.active_view, message, data);
+    }
+
+    pub fn viewport_input_at(&mut self, index: usize, message: u32, data: isize) {
+        let index = if index < self.visible_viewport_count() { index } else { 0 };
+        if matches!(message, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+            self.active_view = index;
+        }
         if message == WM_LBUTTONDOWN { self.drag = self.drag.wrapping_add(1).max(1); }
         let mut rect = RECT::default();
-        unsafe { GetClientRect(self.viewport_window, &mut rect); }
+        unsafe { GetClientRect(self.viewport_hwnd_at(index), &mut rect); }
         let objects = self.snapshot.as_ref().map_or(&[][..], |snapshot| snapshot.objects.as_slice());
         let selected = self.selected.map(|id| (id.0, id.1));
         let ready = self.command_ready() && self.queued_edit.is_none();
-        let previous_tool = self.viewport.tool;
-        let was_player_camera = self.viewport.preview_main_camera;
+        let previous_tool = self.viewport_ref(index).tool;
+        let was_player_camera = self.viewport_ref(index).preview_main_camera;
+        let visual_edit = self.visual_edit;
         let mut redraw = false;
-        match self.viewport.input(message, data, [rect.right as f32, rect.bottom as f32],
-                                  objects, selected, self.visual_edit, ready) {
+        let mut redraw_all = false;
+        let action = Self::select_viewport_mut(&mut self.viewport, &mut self.extra_viewports, index).input(
+            message,
+            data,
+            [rect.right as f32, rect.bottom as f32],
+            objects,
+            selected,
+            visual_edit,
+            ready,
+        );
+        match action {
             Some(ViewAction::Select(id)) if id == selected && self.selected_ids.len() <= 1 => {}
             Some(ViewAction::Select(id)) => {
                 self.selected = id.map(|(index, generation)| EntityId(index, generation));
@@ -1410,6 +2200,64 @@ impl ScenePanel {
                 });
                 self.selected_stables = self.selected_stable.iter().cloned().collect();
                 self.refresh_details();
+                redraw_all = true;
+            }
+            Some(ViewAction::SelectAdd(id)) => {
+                let eid = EntityId(id.0, id.1);
+                if let Some(pos) = self.selected_ids.iter().position(|x| *x == eid) {
+                    self.selected_ids.remove(pos);
+                } else {
+                    self.selected_ids.push(eid);
+                }
+                self.selected = self.selected_ids.last().copied();
+                unsafe {
+                    SendMessageW(self.list, LB_SETSEL, 0, -1);
+                    for (r, row) in self.rows.iter().enumerate() {
+                        if self.selected_ids.contains(&row.id) {
+                            SendMessageW(self.list, LB_SETSEL, 1, r as isize);
+                        }
+                    }
+                }
+                self.selected_stable = self.snapshot.as_ref().and_then(|snapshot| {
+                    snapshot.entities.iter().find(|entity| Some(entity.id) == self.selected).map(|entity| entity.stable_id.clone())
+                });
+                self.selected_stables = self.snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
+                    self.selected_ids.iter().filter_map(|id| {
+                        snapshot.entities.iter().find(|entity| entity.id == *id).map(|entity| entity.stable_id.clone())
+                    }).collect()
+                });
+                self.refresh_details();
+                redraw_all = true;
+            }
+            Some(ViewAction::SelectBox(ids, additive)) => {
+                if !additive {
+                    self.selected_ids.clear();
+                }
+                for id in ids {
+                    let eid = EntityId(id.0, id.1);
+                    if !self.selected_ids.contains(&eid) {
+                        self.selected_ids.push(eid);
+                    }
+                }
+                self.selected = self.selected_ids.last().copied();
+                unsafe {
+                    SendMessageW(self.list, LB_SETSEL, 0, -1);
+                    for (r, row) in self.rows.iter().enumerate() {
+                        if self.selected_ids.contains(&row.id) {
+                            SendMessageW(self.list, LB_SETSEL, 1, r as isize);
+                        }
+                    }
+                }
+                self.selected_stable = self.snapshot.as_ref().and_then(|snapshot| {
+                    snapshot.entities.iter().find(|entity| Some(entity.id) == self.selected).map(|entity| entity.stable_id.clone())
+                });
+                self.selected_stables = self.snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
+                    self.selected_ids.iter().filter_map(|id| {
+                        snapshot.entities.iter().find(|entity| entity.id == *id).map(|entity| entity.stable_id.clone())
+                    }).collect()
+                });
+                self.refresh_details();
+                redraw_all = true;
             }
             Some(ViewAction::Edit(edit)) if self.visual_edit != Some(edit) => {
                 let first_update = self.queued_edit.is_none();
@@ -1417,21 +2265,23 @@ impl ScenePanel {
                 self.queued_drag = self.drag;
                 self.visual_edit = self.queued_edit;
                 if first_update { self.update_actions(); }
-                redraw = true;
+                redraw_all = true;
             }
             Some(ViewAction::Redraw) => redraw = true,
             Some(ViewAction::Edit(_)) | None => {}
         }
-        if self.viewport.tool != previous_tool {
+        if self.viewport_ref(index).tool != previous_tool {
             for control in &self.view_tools[5..] {
                 unsafe { InvalidateRect(*control, null(), 0); }
             }
         }
-        if self.viewport.preview_main_camera != was_player_camera {
+        if self.viewport_ref(index).preview_main_camera != was_player_camera {
             self.sync_player_camera_label();
         }
-        if redraw {
-            unsafe { InvalidateRect(self.viewport_window, null(), 0); }
+        if redraw_all {
+            self.invalidate_viewports();
+        } else if redraw {
+            unsafe { InvalidateRect(self.viewport_hwnd_at(index), null(), 0); }
         }
     }
 
@@ -1440,30 +2290,85 @@ impl ScenePanel {
     }
 
     pub fn choose_camera(&mut self, owner: HWND, font: HFONT) {
-        let views = ["Perspective", "Orthographic", "Top", "Front", "Right", "Bottom", "Back", "Left"];
+        let lock_label = if self.viewport.rotation_locked {
+            "Unlock Camera Rotation"
+        } else {
+            "Lock Camera Rotation"
+        };
+        let views = [
+            "Perspective",
+            "Orthographic",
+            "Top",
+            "Front",
+            "Right",
+            "Bottom",
+            "Back",
+            "Left",
+            "Toggle Perspective / Orthographic",
+            "Reset Camera Angle",
+            lock_label,
+            if self.viewport.mode_2d { "Exit 2D Mode" } else { "2D Mode" },
+            "Camera Settings...",
+            "Layout: Single View",
+            "Layout: Split (Perspective + Top)",
+            "Layout: Quad (4 Views)",
+            if self.viewport.scroll_orbit {
+                "Two-finger Orbit in Edit Tools: On"
+            } else {
+                "Two-finger Orbit in Edit Tools: Off"
+            },
+        ];
         let options = views.iter().enumerate().map(|(i, name)| PickerEntry {
-            label: (*name).to_owned(), detail: String::new(), action: PickerAction::Command(i),
+            label: (*name).to_owned(),
+            detail: if i == 16 { "Scroll or swipe to orbit while Move, Rotate, or Scale is active. Ctrl+scroll zooms.".into() } else { String::new() },
+            action: PickerAction::Command(i),
         }).collect();
         if let Some(PickerAction::Command(i)) = show_picker(owner, "Scene View", "Filter views", options, None, font) {
+            if i == 16 {
+                let enabled = !self.viewport.scroll_orbit;
+                self.viewport.scroll_orbit = enabled;
+                for viewport in &mut self.extra_viewports {
+                    viewport.scroll_orbit = enabled;
+                }
+                self.invalidate_viewports();
+                return;
+            }
+            let idx = self.active_view;
             let mut rect = RECT::default();
-            unsafe { GetClientRect(self.viewport_window, &mut rect); }
+            unsafe { GetClientRect(self.viewport_hwnd_at(idx), &mut rect); }
+            let size = [rect.right as f32, rect.bottom as f32];
             let objects = self.snapshot.as_ref().map_or(&[][..], |snapshot| snapshot.objects.as_slice());
-            self.viewport.set_camera(i, [rect.right as f32, rect.bottom as f32], objects,
-                self.selected.map(|id| (id.0, id.1)), self.visual_edit);
+            let selected = self.selected.map(|id| (id.0, id.1));
+            let visual_edit = self.visual_edit;
+            let vp = Self::select_viewport_mut(&mut self.viewport, &mut self.extra_viewports, idx);
+            match i {
+                8 => vp.toggle_projection(size, objects, selected, visual_edit),
+                9 => vp.reset_angle(size, objects, selected, visual_edit),
+                10 => vp.rotation_locked = !vp.rotation_locked,
+                11 => { self.toggle_2d_mode(); return; }
+                12 => { let _ = self.edit_camera_settings(owner, font); return; }
+                13 => { self.set_view_layout(ViewLayout::Single); return; }
+                14 => { self.set_view_layout(ViewLayout::Split); return; }
+                15 => { self.set_view_layout(ViewLayout::Quad); return; }
+                _ => vp.set_camera(i, size, objects, selected, visual_edit),
+            }
             self.sync_player_camera_label();
             unsafe {
-                if self.viewport.tool == scene_viewport::Tool::Navigate {
-                    SetFocus(self.viewport_window);
+                if self.viewport_ref(idx).tool == scene_viewport::Tool::Navigate {
+                    SetFocus(self.viewport_hwnd_at(idx));
                 }
-                InvalidateRect(self.viewport_window, null(), 0);
+                InvalidateRect(self.viewport_hwnd_at(idx), null(), 0);
             }
         }
     }
 
-    pub unsafe fn draw_viewport(&mut self, item: &DRAWITEMSTRUCT, font: HFONT) {
+    pub unsafe fn draw_viewport_at(&mut self, index: usize, item: &DRAWITEMSTRUCT, font: HFONT) {
         let objects = self.snapshot.as_ref().map_or(&[][..], |snapshot| snapshot.objects.as_slice());
-        self.viewport.draw(item, font, objects, self.selected.map(|id| (id.0, id.1)), self.visual_edit,
-            (!self.connected).then_some(self.message));
+        let selected = self.selected.map(|id| (id.0, id.1));
+        let visual_edit = self.visual_edit;
+        let status = (!self.connected).then_some(self.message);
+        Self::select_viewport_mut(&mut self.viewport, &mut self.extra_viewports, index)
+            .draw(item, font, objects, selected, visual_edit, status);
     }
 
     pub fn edit(&mut self, button: usize, folder: &Path, owner: HWND, font: HFONT) -> crate::cli::Result<()> {
@@ -2076,6 +2981,36 @@ impl DirectPrefabScene {
                 }
                 return Ok(());
             }
+            "place_scene" => {
+                let rest = command.split_once(' ').map(|(_, r)| r.trim()).unwrap_or("");
+                let rel = rest.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(rest);
+                if rel.is_empty() { return Err("Missing reusable scene path.".into()); }
+                let candidate = self.path.parent().unwrap_or_else(|| Path::new(".")).join(rel);
+                let target = if candidate.is_file() { candidate } else { Path::new(rel).to_path_buf() };
+                let loaded = Self::load(&target)?;
+                self.undo.push(self.nodes.clone());
+                self.redo.clear();
+                let mut id_map = HashMap::new();
+                let mut counter = 1usize;
+                for node in &loaded.nodes {
+                    let mut nid = format!("node_{counter}");
+                    while self.nodes.iter().any(|n| n.node_id == nid) || id_map.values().any(|v| v == &nid) {
+                        counter += 1;
+                        nid = format!("node_{counter}");
+                    }
+                    id_map.insert(node.node_id.clone(), nid);
+                }
+                for mut node in loaded.nodes {
+                    node.node_id = id_map.get(&node.node_id).cloned().unwrap_or(node.node_id);
+                    if !node.parent_node.is_empty() {
+                        node.parent_node = id_map.get(&node.parent_node).cloned().unwrap_or(node.parent_node);
+                    }
+                    self.nodes.push(node);
+                }
+                self.dirty = true;
+                self.status = format!("Placed {rel}.");
+                return Ok(());
+            }
             "create" => {
                 let kind = parts.next().unwrap_or("empty");
                 let rest = command.splitn(3, ' ').nth(2).unwrap_or("").trim();
@@ -2438,6 +3373,16 @@ mod tests {
         assert_eq!(scene.nodes.len(), 4);
         scene.apply_command("delete 4 1").unwrap();
         assert_eq!(scene.nodes.len(), 3);
+        scene.apply_command("undo").unwrap();
+        assert_eq!(scene.nodes.len(), 4);
+        scene.apply_command("redo").unwrap();
+        assert_eq!(scene.nodes.len(), 3);
+
+        let prop = dir.join("crate.zscene.zen");
+        std::fs::write(&prop, "// ZENITH_REUSABLE_SCENE_V1\nVoid prefabNode1() {\n    String nodeId = \"crate_root\";\n    String name = \"Crate\";\n    String createType = \"empty\";\n    Vec3 position = Vec3(1, 0, 0);\n}\n").unwrap();
+        scene.apply_command("place_scene \"crate.zscene.zen\"").unwrap();
+        assert_eq!(scene.nodes.len(), 4);
+        assert_eq!(scene.nodes[3].name, "Crate");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

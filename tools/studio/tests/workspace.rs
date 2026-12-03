@@ -577,6 +577,65 @@ Void main() { LiveEditCheck scene = LiveEditCheck(); scene.run(); }
 }
 
 #[test]
+fn scene_workspace_keeps_source_editor_out_of_the_viewport() {
+    let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
+    let directory = sdk.join("build/studio-checks").join(format!("scene layout {}", unique_tag()));
+    fs::create_dir_all(&directory).unwrap();
+    fs::write(directory.join("main.zen"), "Int main() { return 0; }\n").unwrap();
+    fs::write(directory.join("notes.txt"), "Scene layout test").unwrap();
+    let studio = Command::new(env!("CARGO_BIN_EXE_zenith-studio"))
+        .arg(&directory).arg("--compiler").arg(sdk.join("zenith.exe"))
+        .env("LOCALAPPDATA", directory.join("profile")).spawn().unwrap();
+    let mut workspace = Workspace { directory, studio, window: null_mut() };
+    let title = format!("Zenith Studio | {}", workspace.directory.file_name().unwrap().to_string_lossy());
+    workspace.window = wait("Studio editor opens", 15, || {
+        let window = find_window("ZenithStudioWorkspace", &title);
+        (!window.is_null() && text(item(window, 111)).contains("Int main()")).then_some(window)
+    });
+    let window = workspace.window;
+    let explorer = item(window, 110);
+    unsafe {
+        let row = SendMessageW(explorer, LB_FINDSTRINGEXACT, usize::MAX, wide("notes.txt").as_ptr() as isize);
+        assert!(row >= 0, "notes.txt should appear in the explorer");
+        SendMessageW(explorer, LB_SETCURSEL, row as usize, 0);
+        SendMessageW(window, WM_COMMAND, 110 | ((LBN_SELCHANGE as usize) << 16), explorer as isize);
+        assert_eq!(text(item(window, 111)), "Scene layout test");
+
+        SendMessageW(window, WM_COMMAND, 175, 0);
+        assert_ne!(IsWindowVisible(item(window, 224)), 0);
+        assert_ne!(IsWindowVisible(item(window, 284)), 0);
+        assert_eq!(IsWindowVisible(item(window, 264)), 0);
+
+        SendMessageW(window, WM_COMMAND, 200, 0);
+        assert!(text(item(window, 111)).contains("Int main()"));
+        assert_eq!(IsWindowVisible(item(window, 111)), 0);
+        assert_ne!(IsWindowVisible(item(window, 224)), 0);
+
+        SendMessageW(window, WM_COMMAND, 268, 0);
+        assert_ne!(IsWindowVisible(item(window, 265)), 0);
+        assert_eq!(IsWindowVisible(item(window, 266)), 0);
+        SendMessageW(window, WM_COMMAND, 268, 0);
+        for view in [224, 265, 266, 267] {
+            assert_ne!(IsWindowVisible(item(window, view)), 0);
+        }
+
+        SendMessageW(window, WM_COMMAND, 790, 0);
+        let colliders = item(window, 791);
+        assert_ne!(IsWindowVisible(colliders), 0);
+        assert_eq!(text(colliders), "Colliders: Off");
+        SendMessageW(window, WM_COMMAND, 791, 0);
+        assert_eq!(text(colliders), "Colliders: On");
+        SendMessageW(window, WM_COMMAND, 791, 0);
+        assert_eq!(text(colliders), "Colliders: Off");
+
+        SendMessageW(window, WM_COMMAND, 119, 0);
+        assert_ne!(IsWindowVisible(item(window, 111)), 0);
+        assert_eq!(IsWindowVisible(item(window, 224)), 0);
+        assert_eq!(IsWindowVisible(item(window, 267)), 0);
+    }
+}
+
+#[test]
 fn studio_reopens_scene_from_cache_before_build_finishes() {
     let sdk = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
     let directory = sdk.join("build/studio-checks").join(format!("scene-cache {}", unique_tag()));
